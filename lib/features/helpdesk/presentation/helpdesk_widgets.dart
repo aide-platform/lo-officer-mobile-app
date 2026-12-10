@@ -186,7 +186,8 @@ class HelpdeskStatusPill extends StatelessWidget {
   }
 }
 
-/// Stored attachments, by file name. Tapping one downloads it with the token.
+/// Stored attachments, labelled "Attachment 1", "Attachment 2", ... in order (not the raw
+/// stored file name). Tapping one downloads it with the token; the saved file keeps its real name.
 class HelpdeskAttachmentLinks extends StatelessWidget {
   const HelpdeskAttachmentLinks({
     super.key,
@@ -205,7 +206,7 @@ class HelpdeskAttachmentLinks extends StatelessWidget {
       spacing: 4,
       runSpacing: 0,
       children: [
-        for (final a in attachments)
+        for (var i = 0; i < attachments.length; i++)
           TextButton.icon(
             style: TextButton.styleFrom(
               foregroundColor: colors.accent,
@@ -213,9 +214,9 @@ class HelpdeskAttachmentLinks extends StatelessWidget {
               visualDensity: VisualDensity.compact,
             ),
             onPressed: () =>
-                openHelpdeskAttachment(context, a, repository: repository),
+                openHelpdeskAttachment(context, attachments[i], repository: repository),
             icon: const Icon(Icons.attach_file_rounded, size: 16),
-            label: Text(a.fileName, overflow: TextOverflow.ellipsis),
+            label: Text('Attachment ${i + 1}'),
           ),
       ],
     );
