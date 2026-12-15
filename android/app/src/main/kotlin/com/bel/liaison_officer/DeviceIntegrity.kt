@@ -121,8 +121,10 @@ object DeviceIntegrity {
      * at build time (debug / unsigned builds).
      */
     private fun signatureMatches(context: Context): Boolean? {
-        val expected = BuildConfig.RELEASE_CERT_SHA256
-        if (expected.isBlank()) return null
+        // Our release key, plus the Play App Signing key when one is configured.
+        val expected = BuildConfig.RELEASE_CERT_SHA256.split(",")
+            .map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
+        if (expected.isEmpty()) return null
         return try {
             val info = context.packageManager.getPackageInfo(
                 context.packageName,
@@ -131,8 +133,7 @@ object DeviceIntegrity {
             val signers = info.signingInfo?.apkContentsSigners ?: return false
             val digest = MessageDigest.getInstance("SHA-256")
             signers.any { sig ->
-                digest.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) } ==
-                    expected.uppercase()
+                digest.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) } in expected
             }
         } catch (e: Exception) {
             false

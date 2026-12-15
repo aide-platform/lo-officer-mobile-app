@@ -7,6 +7,7 @@
 #
 # Output:
 #   releases\liaison-officer-<Version>[-nic].apk
+#   releases\liaison-officer-<Version>[-nic].aab   (Play Store upload)
 #   build\symbols\<Version>[-nic]\   (keep it: needed to read crash traces;
 #                                     upload with `firebase crashlytics:symbols:upload`)
 
@@ -42,6 +43,18 @@ New-Item -ItemType Directory -Force releases | Out-Null
 $out = "releases/liaison-officer-$Version$suffix.apk"
 Copy-Item -Force build/app/outputs/flutter-apk/app-release.apk $out
 
+# Play Store takes an Android App Bundle (.aab), not an APK.
+& flutter build appbundle --release `
+    --obfuscate `
+    --split-debug-info=$symbols `
+    --dart-define=USE_MOCK_API=false `
+    --dart-define=API_GATEWAY_URL=$gateway `
+    --dart-define=ENABLE_FCM=true
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$aab = "releases/liaison-officer-$Version$suffix.aab"
+Copy-Item -Force build/app/outputs/bundle/release/app-release.aab $aab
+
+Write-Host "AAB:     $aab  (upload this to Play Console)"
 Write-Host "APK:     $out"
 Write-Host "Gateway: $gateway"
 Write-Host "Symbols: $symbols"

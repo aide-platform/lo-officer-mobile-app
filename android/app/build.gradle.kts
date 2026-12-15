@@ -33,6 +33,15 @@ val releaseCertSha256: String = if (keystorePropertiesFile.exists()) {
     ""
 }
 
+// Google Play re-signs uploads with its app signing key unless our release key
+// was uploaded as that key. Put the SHA-256 shown in Play Console > App
+// integrity in key.properties as playSigningCertSha256 so Play installs pass
+// the same check. Comma-separated list, colons allowed.
+val acceptedCertSha256: String = listOf(
+    releaseCertSha256,
+    (keystoreProperties["playSigningCertSha256"] as String?).orEmpty().replace(":", "").replace(" ", "").uppercase(),
+).filter { it.isNotEmpty() }.distinct().joinToString(",")
+
 android {
     namespace = "com.bel.liaison_officer"
     // file_picker → flutter_plugin_android_lifecycle requires compileSdk ≥ 36
@@ -48,7 +57,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.bel.liaison_officer"
+        applicationId = "in.co.bel.aeroindia.lo"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 10+. Android 7-9 get no security updates (VAPT LOA-03).
@@ -90,7 +99,7 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            buildConfigField("String", "RELEASE_CERT_SHA256", "\"$releaseCertSha256\"")
+            buildConfigField("String", "RELEASE_CERT_SHA256", "\"$acceptedCertSha256\"")
         }
     }
 }

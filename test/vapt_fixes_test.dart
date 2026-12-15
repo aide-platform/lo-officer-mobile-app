@@ -152,7 +152,7 @@ void main() {
 
   group('Certificate pinning', () {
     test('pinned roots parse and build a TLS context', () {
-      expect(pinnedRootCertificates, hasLength(10));
+      expect(pinnedRootCertificates, hasLength(12));
       expect(pinnedSecurityContext, returnsNormally);
     });
   });
