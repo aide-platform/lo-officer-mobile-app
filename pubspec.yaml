@@ -43,6 +43,8 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
 
+# App icons now come from the client pack (lo-app-store/LO/lo_icons_multi_resolution,
+# 15 Dec 2026). Do not run flutter_launcher_icons: it would overwrite them.
 flutter_launcher_icons:
   android: true
   ios: true
