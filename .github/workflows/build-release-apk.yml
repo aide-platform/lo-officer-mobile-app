@@ -31,6 +31,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Reuses downloaded Gradle and Maven artifacts between runs, so a
+          # Maven Central rate limit (HTTP 429) does not fail the build.
+          cache: gradle
 
       # Pinned to the version the team builds and tests with. Newer stable
       # releases need Gradle 9.3.1+, but android/ uses Gradle 9.1.0.
