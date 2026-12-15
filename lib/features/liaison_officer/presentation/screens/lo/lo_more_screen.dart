@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:liaison_officer/core/config/api_config.dart';
+import 'package:liaison_officer/core/utils/lo_contact_actions.dart';
 import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/widgets/liaison_brand_header.dart';
@@ -180,6 +182,14 @@ class LoMoreBody extends StatelessWidget {
                 title: 'Training Document',
                 subtitle: 'Training videos and documents',
                 onTap: onTraining,
+              ),
+              Divider(height: 1, indent: 72, color: colors.border),
+              _MoreRow(
+                icon: Icons.privacy_tip_outlined,
+                iconColor: AppTheme.navy,
+                title: 'Privacy Policy',
+                subtitle: 'How your data is collected and used',
+                onTap: () => LoContactActions.openWeb(ApiConfig.privacyPolicyUrl),
               ),
             ],
           ),

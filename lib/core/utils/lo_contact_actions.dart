@@ -91,6 +91,19 @@ class LoContactActions {
     );
   }
 
+  /// Opens an https page in the browser.
+  static Future<bool> openWeb(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.scheme != 'https') {
+      return Future.value(_fail('Invalid link.'));
+    }
+    return _launch(
+      uri,
+      mode: LaunchMode.externalApplication,
+      failure: 'Unable to open the page.',
+    );
+  }
+
   /// Launches directly: `canLaunchUrl` returns false on Android 11+ / iOS
   /// when the scheme is not declared, even though the launch would work.
   static Future<bool> _launch(

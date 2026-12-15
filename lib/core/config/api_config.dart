@@ -33,6 +33,14 @@ class ApiConfig {
     defaultValue: false,
   );
 
+  /// Public privacy policy page, linked from sign-in and More. A URL we
+  /// control, so it can later redirect to the NIC-hosted copy without an
+  /// app update.
+  static const String privacyPolicyUrl = String.fromEnvironment(
+    'PRIVACY_POLICY_URL',
+    defaultValue: 'https://aeroindia.evenuefy.com/lo-privacy-policy',
+  );
+
   /// Gateway root. Both aide-service and event-services sit under it.
   static const String apiGatewayUrl = String.fromEnvironment(
     'API_GATEWAY_URL',
