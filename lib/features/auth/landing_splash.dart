@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:liaison_officer/core/widgets/bottom_inset_tint.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/widgets/aero_india_logo.dart';
@@ -16,136 +17,142 @@ class LandingSplash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF0C1A3A), Color(0xFF071D49)],
+    // iOS: strip below the home indicator matches the gradient's bottom.
+    return BottomInsetTint(
+      color: const Color(0xFF071D49),
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF0C1A3A), Color(0xFF071D49)],
+                ),
               ),
             ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(0, -0.2),
-                radius: 0.85,
-                colors: [Color(0x402F6BD8), Color(0x00071D49)],
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.2),
+                  radius: 0.85,
+                  colors: [Color(0x402F6BD8), Color(0x00071D49)],
+                ),
               ),
             ),
-          ),
-          const CustomPaint(painter: _StarFieldPainter()),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-              child: Column(
-                children: [
-                  const Spacer(flex: 3),
-                  // The logo artwork has dark lettering, so it sits on a
-                  // light badge to stay readable on navy.
-                  Container(
-                    width: 210,
-                    height: 210,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.94),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0xFF6FA8FF,
-                          ).withValues(alpha: 0.35),
-                          blurRadius: 60,
-                          spreadRadius: 4,
-                        ),
-                      ],
+            const CustomPaint(painter: _StarFieldPainter()),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                child: Column(
+                  children: [
+                    const Spacer(flex: 3),
+                    // The logo artwork has dark lettering, so it sits on a
+                    // light badge to stay readable on navy.
+                    Container(
+                      width: 210,
+                      height: 210,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.94),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xFF6FA8FF,
+                            ).withValues(alpha: 0.35),
+                            blurRadius: 60,
+                            spreadRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: const AeroIndiaLogo(size: 150),
                     ),
-                    child: const AeroIndiaLogo(size: 150),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Column(
-                    children: [
-                      const Text(
-                        'Aero India 2027',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          height: 1.1,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Liaison Officer',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.75),
-                          fontSize: 16,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ],
-                  ).animate().fadeIn(
-                    delay: 160.ms,
-                    duration: AppMotion.page,
-                    curve: Curves.easeOutCubic,
-                  ),
-                  const Spacer(flex: 4),
-                  if (onContinue != null)
-                    AppPressScale(
-                      child: SizedBox(
-                        height: 52,
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: onContinue,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.royalBlue,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadii.lg),
-                            ),
-                          ),
-                          child: const Text(
-                            'Continue to Sign In',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ).animate().fadeIn(
-                      delay: 420.ms,
-                      duration: AppMotion.medium,
-                      curve: Curves.easeOutCubic,
-                    )
-                  else
+                    const SizedBox(height: AppSpacing.lg),
                     Column(
                       children: [
-                        const _TricolorLoadingBar(),
-                        const SizedBox(height: 10),
-                        Text(
-                          'Loading…',
+                        const Text(
+                          'Aero India 2027',
+                          textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.7),
-                            fontSize: 12,
+                            color: Colors.white,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            height: 1.1,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Liaison Officer',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.75),
+                            fontSize: 16,
                             letterSpacing: 0.4,
                           ),
                         ),
                       ],
+                    ).animate().fadeIn(
+                      delay: 160.ms,
+                      duration: AppMotion.page,
+                      curve: Curves.easeOutCubic,
                     ),
-                  const SizedBox(height: AppSpacing.xl),
-                ],
+                    const Spacer(flex: 4),
+                    if (onContinue != null)
+                      AppPressScale(
+                        child: SizedBox(
+                          height: 52,
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: onContinue,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.royalBlue,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.lg,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'Continue to Sign In',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ).animate().fadeIn(
+                        delay: 420.ms,
+                        duration: AppMotion.medium,
+                        curve: Curves.easeOutCubic,
+                      )
+                    else
+                      Column(
+                        children: [
+                          const _TricolorLoadingBar(),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Loading…',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.7),
+                              fontSize: 12,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: AppSpacing.xl),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
