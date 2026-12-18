@@ -164,6 +164,59 @@ class LiaisonOfficerDto {
     );
   }
 
+  /// Every field, under the same keys [LiaisonOfficerDto.fromJson] reads, so
+  /// a cached profile round-trips without losing data (documents included).
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'personId': personId,
+    'orgId': orgId,
+    'orgName': orgName,
+    'orgTypeName': orgTypeName,
+    'salutationName': salutationName,
+    'firstName': firstName,
+    'lastName': lastName,
+    'fullName': fullName,
+    'rank': rank,
+    'designation': designation,
+    'officialEmail': officialEmail,
+    'personalEmail': personalEmail,
+    'officialContact': officialContact,
+    'personalContact': personalContact,
+    'whatsappNumber': whatsappNumber,
+    'profileStatus': profileStatus,
+    'profileComplete': profileComplete,
+    'isActive': isActive,
+    'genderName': genderName,
+    'genderId': genderId,
+    'dateOfBirth': dateOfBirth,
+    'orgIdNumber': orgIdNumber,
+    'aadhaarNumber': aadhaarNumber,
+    'hasPrevLoExp': hasPrevLoExp,
+    'trouserWaist': trouserWaist,
+    'trouserLength': trouserLength,
+    'blazerChest': blazerChest,
+    'blazerSleeve': blazerSleeve,
+    'yearsOfExperience': yearsOfExperience,
+    'currentPassId': currentPassId,
+    'currentPassNumber': currentPassNumber,
+    'currentBadgeCatName': currentBadgeCatName,
+    'currentBadgeCatId': currentBadgeCatId,
+    'languages': languages,
+    'availabilityStatus': availabilityStatus,
+    'photoFileId': photoFileId,
+    'photoFileName': photoFileName,
+    'signatureFileId': signatureFileId,
+    'signatureFileName': signatureFileName,
+    'aadhaarFrontId': aadhaarFrontId,
+    'aadhaarFrontFileName': aadhaarFrontFileName,
+    'aadhaarBackId': aadhaarBackId,
+    'aadhaarBackFileName': aadhaarBackFileName,
+    'orgBadgeFrontId': orgBadgeFrontId,
+    'orgBadgeFrontFileName': orgBadgeFrontFileName,
+    'orgBadgeBackId': orgBadgeBackId,
+    'orgBadgeBackFileName': orgBadgeBackFileName,
+  };
+
   static List<String> _languageNames(dynamic raw) {
     if (raw is! List) return const [];
     return raw
