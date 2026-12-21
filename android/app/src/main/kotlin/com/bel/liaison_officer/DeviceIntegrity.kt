@@ -93,7 +93,31 @@ object DeviceIntegrity {
             }
         }
         if (found != null) out += "root app $found"
+        // The su binary can sit in a folder the app cannot read (rooted
+        // emulators keep it in /system/xbin, mode 750), so also look at the
+        // build itself. Retail phones are always "user" builds with
+        // ro.debuggable=0 and ro.secure=1; anything else can grant root
+        // through adb.
+        if (prop("ro.debuggable") == "1") out += "ro.debuggable=1"
+        if (prop("ro.secure") == "0") out += "ro.secure=0"
+        val type = Build.TYPE.orEmpty()
+        if (type == "userdebug" || type == "eng") out += "$type build"
+        // Magisk mounts its files over the system partition.
+        val mounts = try {
+            File("/proc/self/mounts").readText()
+        } catch (e: Exception) {
+            ""
+        }
+        if (mounts.contains("magisk", ignoreCase = true)) out += "magisk mount"
         return out
+    }
+
+    private fun prop(name: String): String = try {
+        val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
+        process.inputStream.bufferedReader().use { it.readText().trim() }
+            .also { process.waitFor() }
+    } catch (e: Exception) {
+        ""
     }
 
     private fun isEmulator(): Boolean {
