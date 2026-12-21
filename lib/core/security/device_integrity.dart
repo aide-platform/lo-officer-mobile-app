@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 
-/// Result of the native checks in `DeviceIntegrity.kt` (VAPT HIGH-05).
+/// Result of the native checks in `DeviceIntegrity.kt` (Android) and
+/// `DeviceIntegrity.swift` (iOS) (VAPT HIGH-05, CIRA audit).
 class DeviceIntegrityResult {
   const DeviceIntegrityResult({
     this.rooted = false,
@@ -27,6 +28,7 @@ class DeviceIntegrityResult {
             (map['reasons'] as List?)?.map((e) => '$e').toList() ?? const [],
       );
 
+  /// Rooted Android phone or jailbroken iPhone.
   final bool rooted;
   final bool emulator;
   final bool hooked;
@@ -35,7 +37,7 @@ class DeviceIntegrityResult {
   /// Debug build of the app itself; never warned about.
   final bool debuggable;
 
-  /// False = APK re-signed with another key; null = not checked.
+  /// False = app re-signed, decrypted or edited; null = not checked.
   final bool? signatureValid;
   final List<String> reasons;
 
@@ -50,7 +52,8 @@ class DeviceIntegrityResult {
 
 /// Runs the device checks once at start-up and logs them. Release builds
 /// block a rooted, hooked or re-signed device (CIRA audit); there is no
-/// warn-only mode any more. MainActivity enforces the same rule natively.
+/// warn-only mode any more. MainActivity (Android) and IntegrityBlocker
+/// (iOS) enforce the same rule natively.
 class DeviceIntegrity {
   DeviceIntegrity._();
 
@@ -59,17 +62,33 @@ class DeviceIntegrity {
   static DeviceIntegrityResult? _last;
   static DeviceIntegrityResult? get last => _last;
 
-  static Future<DeviceIntegrityResult> check() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return _last = const DeviceIntegrityResult();
+  /// Leaves the app from the blocking screen. iOS ignores
+  /// [SystemNavigator.pop], so there the native side exits.
+  static Future<void> closeApp() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        await _channel.invokeMethod<void>('closeApp');
+        return;
+      } catch (_) {}
     }
+    await SystemNavigator.pop();
+  }
+
+  /// Platforms with native checks behind [_channel].
+  static bool get supported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  static Future<DeviceIntegrityResult> check() async {
+    if (!supported) return _last = const DeviceIntegrityResult();
     try {
       final map = await _channel.invokeMethod<Map<dynamic, dynamic>>('check');
       _last = map == null
           ? const DeviceIntegrityResult()
           : DeviceIntegrityResult.fromMap(map);
     } catch (e) {
-      debugPrint('Device integrity check skipped: $e');
+      if (kDebugMode) debugPrint('Device integrity check skipped: $e');
       _last = const DeviceIntegrityResult();
     }
     final r = _last!;
@@ -80,7 +99,8 @@ class DeviceIntegrity {
       debuggerAttached: r.debuggerAttached,
       signatureValid: r.signatureValid,
     );
-    if (r.reasons.isNotEmpty) {
+    // Never in release logs: they would tell an attacker which check fired.
+    if (kDebugMode && r.reasons.isNotEmpty) {
       debugPrint('Device integrity: ${r.reasons.join(', ')}');
     }
     return r;
@@ -133,15 +153,17 @@ class DeviceIntegrityGate extends StatelessWidget {
                     ? 'This copy of the app has been modified and is not the '
                           'official Aero India LO app. Uninstall it and install '
                           'the app from the official source.'
-                    : 'This device is rooted or running tools that can read or '
-                          'change app data. For security, the Aero India LO app '
-                          'cannot be used on it.',
+                    : 'This device is '
+                          '${defaultTargetPlatform == TargetPlatform.iOS ? 'jailbroken' : 'rooted'} '
+                          'or running tools that can read or change app data. '
+                          'For security, the Aero India LO app cannot be used '
+                          'on it.',
               ),
               const SizedBox(height: 24),
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(
-                  onPressed: () => SystemNavigator.pop(),
+                  onPressed: DeviceIntegrity.closeApp,
                   child: const Text('Close app'),
                 ),
               ),

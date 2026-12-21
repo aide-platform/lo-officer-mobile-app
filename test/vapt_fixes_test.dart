@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liaison_officer/core/network/certificate_pinning_io.dart';
@@ -139,15 +141,16 @@ void main() {
       expect(find.text('home'), findsNothing);
     });
 
-    testWidgets('a repackaged app is blocked with the official-source message', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        app(const DeviceIntegrityResult(signatureValid: false)),
-      );
-      expect(find.text('home'), findsNothing);
-      expect(find.textContaining('not the official'), findsOneWidget);
-    });
+    testWidgets(
+      'a repackaged app is blocked with the official-source message',
+      (tester) async {
+        await tester.pumpWidget(
+          app(const DeviceIntegrityResult(signatureValid: false)),
+        );
+        expect(find.text('home'), findsNothing);
+        expect(find.textContaining('not the official'), findsOneWidget);
+      },
+    );
 
     testWidgets('debug builds are not blocked', (tester) async {
       await tester.pumpWidget(
@@ -167,6 +170,106 @@ void main() {
       expect(r.signatureValid, isNull);
       expect(r.reasons, ['su binary']);
       expect(r.atRisk, isTrue);
+    });
+  });
+
+  group('DeviceIntegrity on iOS', () {
+    const channel = MethodChannel('com.bel.liaison_officer/security');
+    final calls = <String>[];
+    Map<String, Object?> native = {};
+
+    setUp(() {
+      calls.clear();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return call.method == 'check' ? native : null;
+          });
+    });
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('runs the native check, not a clean default', () async {
+      native = {
+        'rooted': true,
+        'emulator': false,
+        'hooked': false,
+        'debuggerAttached': false,
+        'debuggable': false,
+        'signatureValid': true,
+        'reasons': ['jailbreak files'],
+      };
+      final r = await DeviceIntegrity.check();
+      expect(calls, ['check']);
+      expect(r.rooted, isTrue);
+      expect(r.atRisk, isTrue);
+    });
+
+    test('a simulator alone is not a risk', () async {
+      native = {
+        'rooted': false,
+        'emulator': true,
+        'hooked': false,
+        'debuggerAttached': false,
+        'debuggable': false,
+        'signatureValid': true,
+        'reasons': ['simulator'],
+      };
+      final r = await DeviceIntegrity.check();
+      expect(r.emulator, isTrue);
+      expect(r.atRisk, isFalse);
+    });
+
+    test('a decrypted or re-signed copy is a risk', () async {
+      native = {
+        'rooted': false,
+        'emulator': false,
+        'hooked': false,
+        'debuggerAttached': false,
+        'debuggable': false,
+        'signatureValid': false,
+        'reasons': ['app binary decrypted (dumped app)'],
+      };
+      expect((await DeviceIntegrity.check()).atRisk, isTrue);
+    });
+
+    test('a debugger on a release build is a risk', () async {
+      native = {
+        'rooted': false,
+        'emulator': false,
+        'hooked': false,
+        'debuggerAttached': true,
+        'debuggable': false,
+        'signatureValid': true,
+        'reasons': ['debugger attached'],
+      };
+      expect((await DeviceIntegrity.check()).atRisk, isTrue);
+    });
+
+    testWidgets('the block screen says jailbroken and Close app exits', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: DeviceIntegrityGate(
+            result: DeviceIntegrityResult(rooted: true),
+            enforce: true,
+            child: Text('home'),
+          ),
+        ),
+      );
+      expect(find.text('App blocked'), findsOneWidget);
+      expect(find.textContaining('jailbroken'), findsOneWidget);
+      expect(find.text('home'), findsNothing);
+      await tester.tap(find.text('Close app'));
+      await tester.pump();
+      expect(calls, ['closeApp']);
+      debugDefaultTargetPlatformOverride = null;
     });
   });
 
