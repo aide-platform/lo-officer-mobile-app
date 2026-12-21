@@ -10,9 +10,11 @@ import java.security.MessageDigest
 
 /**
  * On-device checks for a rooted, emulated, debugged, hooked or re-signed app
- * (VAPT HIGH-05). Runs locally; nothing leaves the phone. Results are hints
- * a skilled attacker can hide, so the Dart side warns and logs, and the
- * server stays the real gate.
+ * (VAPT HIGH-05, CIRA audit). Runs locally; nothing leaves the phone.
+ * Release builds stop on a rooted, hooked or re-signed device: MainActivity
+ * shows a dialog that only closes the app, and the Dart gate shows a blocking
+ * screen. A skilled attacker can still hide from local checks, so the server
+ * stays the real gate.
  */
 object DeviceIntegrity {
 
@@ -30,6 +32,19 @@ object DeviceIntegrity {
         "de.robv.android.xposed.installer", "org.lsposed.manager",
     )
 
+    /**
+     * True when a release build must stop: rooted, hooked, re-signed, or
+     * debugged from outside (CIRA audit: block, not warn). Debug builds of
+     * the app itself are never blocked.
+     */
+    fun mustBlock(result: Map<String, Any?>): Boolean {
+        if (BuildConfig.DEBUG) return false
+        return result["rooted"] == true ||
+            result["hooked"] == true ||
+            result["signatureValid"] != true ||
+            result["debuggerAttached"] == true
+    }
+
     fun check(context: Context): Map<String, Any?> {
         val reasons = mutableListOf<String>()
 
@@ -39,7 +54,18 @@ object DeviceIntegrity {
         val hooked = hookReasons().also { reasons += it }.isNotEmpty()
         val debuggable =
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val signature = signatureMatches(context)
+        // BuildConfig.DEBUG is compiled in; the manifest flag is not, so a
+        // repackager can turn it on. A release build that says debuggable
+        // has been tampered with.
+        val debugBuild = BuildConfig.DEBUG
+        val manifestTampered = debuggable && !debugBuild
+        if (manifestTampered) reasons += "debuggable flag added to release build"
+        // A release build always has the expected certificate built in, so
+        // "not configured" there means the APK was patched: fail closed.
+        val signature = when {
+            manifestTampered -> false
+            else -> signatureMatches(context) ?: if (debugBuild) null else false
+        }
         if (signature == false) reasons += "signature mismatch (repackaged app)"
 
         return mapOf(
@@ -47,7 +73,7 @@ object DeviceIntegrity {
             "emulator" to emulator,
             "debuggerAttached" to debugger,
             "hooked" to hooked,
-            "debuggable" to debuggable,
+            "debuggable" to debugBuild,
             "signatureValid" to signature,
             "reasons" to reasons,
         )

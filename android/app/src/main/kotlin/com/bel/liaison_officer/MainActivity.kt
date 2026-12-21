@@ -1,5 +1,6 @@
 package com.bel.liaison_officer
 
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
@@ -12,6 +13,47 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+
+    private var integrity: Map<String, Any?> = emptyMap()
+    private var blockDialog: AlertDialog? = null
+
+    // Runs at start-up and again on every return to the app: Frida or a
+    // debugger can be attached after start-up.
+    override fun onResume() {
+        super.onResume()
+        integrity = DeviceIntegrity.check(this)
+        enforceIntegrity()
+    }
+
+    /**
+     * Release builds on a rooted, hooked or re-signed device stop here
+     * (CIRA audit). The dialog cannot be dismissed; its only button closes
+     * the app. The Dart side shows a blocking screen as well, so patching
+     * out one of the two is not enough.
+     */
+    private fun enforceIntegrity() {
+        if (!DeviceIntegrity.mustBlock(integrity) || blockDialog?.isShowing == true) return
+        val tampered = integrity["signatureValid"] != true
+        val message = if (tampered) {
+            "This copy of the app has been modified and is not the official Aero India LO app. " +
+                "Uninstall it and install the app from the official source."
+        } else {
+            "This device is rooted or running tools that can read or change app data. " +
+                "For security, the Aero India LO app cannot be used on it."
+        }
+        blockDialog = AlertDialog.Builder(this)
+            .setTitle("App blocked")
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton("Close app") { _, _ -> closeApp() }
+            .setOnDismissListener { closeApp() }
+            .show()
+    }
+
+    private fun closeApp() {
+        finishAndRemoveTask()
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

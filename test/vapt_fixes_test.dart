@@ -109,31 +109,51 @@ void main() {
   });
 
   group('DeviceIntegrityGate', () {
-    Widget app(DeviceIntegrityResult r) => MaterialApp(
-      home: DeviceIntegrityGate(result: r, child: const Text('home')),
+    Widget app(DeviceIntegrityResult r, {bool enforce = true}) => MaterialApp(
+      home: DeviceIntegrityGate(
+        result: r,
+        enforce: enforce,
+        child: const Text('home'),
+      ),
     );
 
-    testWidgets('no warning on an emulator alone', (tester) async {
+    testWidgets('an emulator alone is not blocked', (tester) async {
       await tester.pumpWidget(app(const DeviceIntegrityResult(emulator: true)));
-      expect(find.text('Device security warning'), findsNothing);
-    });
-
-    testWidgets('warns on a rooted phone and can be dismissed', (tester) async {
-      await tester.pumpWidget(app(const DeviceIntegrityResult(rooted: true)));
-      expect(find.text('Device security warning'), findsOneWidget);
-      await tester.tap(find.text('I understand'));
-      await tester.pump();
-      expect(find.text('Device security warning'), findsNothing);
+      expect(find.text('App blocked'), findsNothing);
       expect(find.text('home'), findsOneWidget);
     });
 
-    testWidgets('repackaged app gets the official-source message', (
+    testWidgets('a rooted phone is blocked with no way past it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app(const DeviceIntegrityResult(rooted: true)));
+      expect(find.text('App blocked'), findsOneWidget);
+      expect(find.text('home'), findsNothing);
+      expect(find.text('Close app'), findsOneWidget);
+      expect(find.text('I understand'), findsNothing);
+    });
+
+    testWidgets('a hooked app is blocked', (tester) async {
+      await tester.pumpWidget(app(const DeviceIntegrityResult(hooked: true)));
+      expect(find.text('App blocked'), findsOneWidget);
+      expect(find.text('home'), findsNothing);
+    });
+
+    testWidgets('a repackaged app is blocked with the official-source message', (
       tester,
     ) async {
       await tester.pumpWidget(
         app(const DeviceIntegrityResult(signatureValid: false)),
       );
+      expect(find.text('home'), findsNothing);
       expect(find.textContaining('not the official'), findsOneWidget);
+    });
+
+    testWidgets('debug builds are not blocked', (tester) async {
+      await tester.pumpWidget(
+        app(const DeviceIntegrityResult(rooted: true), enforce: false),
+      );
+      expect(find.text('home'), findsOneWidget);
     });
 
     test('fromMap reads the native result', () {
