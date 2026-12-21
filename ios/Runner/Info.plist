@@ -24,14 +24,16 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used to take your profile photo, signature and ID document images.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Your photo library is used to pick your profile photo, signature and ID document images.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Downloaded badges and manuals can be saved to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your photo library is used to pick your profile photo, signature and ID document images.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -55,6 +57,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

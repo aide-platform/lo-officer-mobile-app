@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
+import 'package:liaison_officer/core/widgets/bottom_inset_tint.dart';
 import 'package:liaison_officer/theme/app_theme.dart';
 
 /// Canonical status colors for Pending / In Progress / Completed / Rejected
@@ -575,6 +576,24 @@ class AdaptiveRoleScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= Breakpoints.phone;
     if (!wide) {
+      final barColor =
+          NavigationBarTheme.of(context).backgroundColor ??
+          Theme.of(context).colorScheme.surfaceContainer;
+      final ios = Theme.of(context).platform == TargetPlatform.iOS;
+      Widget bar = NavigationBar(
+        // iOS: the home indicator area follows below, so a shorter bar
+        // with room above the icons instead of the Material 80 pt bar.
+        height: ios ? 60 : null,
+        selectedIndex: selectedIndex,
+        onDestinationSelected: onDestinationSelected,
+        destinations: destinations,
+      );
+      if (ios) {
+        bar = ColoredBox(
+          color: barColor,
+          child: Padding(padding: const EdgeInsets.only(top: 8), child: bar),
+        );
+      }
       return AppPageScaffold(
         title: title,
         actions: actions,
@@ -582,11 +601,8 @@ class AdaptiveRoleScaffold extends StatelessWidget {
         drawer: drawer,
         header: header,
         body: body,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: selectedIndex,
-          onDestinationSelected: onDestinationSelected,
-          destinations: destinations,
-        ),
+        // iOS: the strip below the home indicator takes the bar colour.
+        bottomNavigationBar: BottomInsetTint(color: barColor, child: bar),
       );
     }
 

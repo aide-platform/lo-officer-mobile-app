@@ -13,6 +13,7 @@ import 'package:liaison_officer/core/routing/role_home_router.dart';
 import 'package:liaison_officer/core/utils/lo_contact_actions.dart';
 import 'package:liaison_officer/core/widgets/aero_india_logo.dart';
 import 'package:liaison_officer/core/widgets/app_motion.dart';
+import 'package:liaison_officer/core/widgets/bottom_inset_tint.dart';
 import 'package:liaison_officer/features/auth/bloc/auth_bloc.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/help_support_screen.dart';
 import 'package:liaison_officer/theme/app_theme.dart';
@@ -169,198 +170,211 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       },
       builder: (context, authState) {
-        return Scaffold(
-          backgroundColor: const Color(0xFF071433),
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              const _LoginBackdrop(),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x66071433),
-                      Color(0x22071433),
-                      Color(0xCC071433),
-                    ],
-                    stops: [0, 0.42, 1],
+        // iOS: strip below the home indicator matches the backdrop's
+        // bottom edge instead of the page colour.
+        return BottomInsetTint(
+          color: const Color(0xFF1D2F4D),
+          child: Scaffold(
+            backgroundColor: const Color(0xFF071433),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                const _LoginBackdrop(),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x66071433),
+                        Color(0x22071433),
+                        Color(0xCC071433),
+                      ],
+                      stops: [0, 0.42, 1],
+                    ),
                   ),
                 ),
-              ),
-              SafeArea(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.lg,
-                    AppSpacing.lg,
-                    AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      child: Column(
-                        children: [
-                          const AeroIndiaLogo(size: 112),
-                          const SizedBox(height: AppSpacing.lg),
-                          Container(
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadii.xl,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppTheme.navy.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                      blurRadius: 28,
-                                      offset: const Offset(0, 12),
+                SafeArea(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.xl + MediaQuery.viewInsetsOf(context).bottom,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: Column(
+                          children: [
+                            const AeroIndiaLogo(size: 112),
+                            const SizedBox(height: AppSpacing.lg),
+                            Container(
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadii.xl,
                                     ),
-                                  ],
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        AppSpacing.xl,
-                                        AppSpacing.xl,
-                                        AppSpacing.xl,
-                                        AppSpacing.lg,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppTheme.navy.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        blurRadius: 28,
+                                        offset: const Offset(0, 12),
                                       ),
-                                      child: Form(
-                                        key: _formKey,
-                                        child: AnimatedSwitcher(
-                                          duration: AppMotion.tab,
-                                          switchInCurve: Curves.easeOutCubic,
-                                          switchOutCurve: Curves.easeInCubic,
-                                          child: _otpSent
-                                              ? _OtpStep(
-                                                  key: const ValueKey('otp'),
-                                                  email: _maskedEmail(
-                                                    _emailController.text
-                                                        .trim(),
+                                    ],
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          AppSpacing.xl,
+                                          AppSpacing.xl,
+                                          AppSpacing.xl,
+                                          AppSpacing.lg,
+                                        ),
+                                        child: Form(
+                                          key: _formKey,
+                                          child: AnimatedSwitcher(
+                                            duration: AppMotion.tab,
+                                            switchInCurve: Curves.easeOutCubic,
+                                            switchOutCurve: Curves.easeInCubic,
+                                            child: _otpSent
+                                                ? _OtpStep(
+                                                    key: const ValueKey('otp'),
+                                                    email: _maskedEmail(
+                                                      _emailController.text
+                                                          .trim(),
+                                                    ),
+                                                    digitControllers:
+                                                        _otpDigits,
+                                                    focusNodes: _otpFocus,
+                                                    loading:
+                                                        authState.isLoading,
+                                                    resendSeconds:
+                                                        _resendSeconds,
+                                                    onOtpChanged: _onOtpChanged,
+                                                    onBack: _goBackToEmail,
+                                                    onVerify: _verifyOtp,
+                                                    onResend: () {
+                                                      context.read<AuthBloc>().add(
+                                                        AuthOtpResendRequested(
+                                                          email:
+                                                              _emailController
+                                                                  .text
+                                                                  .trim(),
+                                                        ),
+                                                      );
+                                                      _startResendCountdown();
+                                                    },
+                                                  )
+                                                : _EmailStep(
+                                                    key: const ValueKey(
+                                                      'email',
+                                                    ),
+                                                    emailController:
+                                                        _emailController,
+                                                    captchaController:
+                                                        _captchaController,
+                                                    captchaImageBase64:
+                                                        authState
+                                                            .captchaImageBase64,
+                                                    loading:
+                                                        authState.isLoading,
+                                                    failureMessage:
+                                                        authState.status ==
+                                                            AuthStatus.failure
+                                                        ? authState.errorMessage
+                                                        : null,
+                                                    onRefreshCaptcha: () => context
+                                                        .read<AuthBloc>()
+                                                        .add(
+                                                          AuthCaptchaRequested(),
+                                                        ),
+                                                    onSend: () =>
+                                                        _sendOtp(authState),
                                                   ),
-                                                  digitControllers: _otpDigits,
-                                                  focusNodes: _otpFocus,
-                                                  loading: authState.isLoading,
-                                                  resendSeconds: _resendSeconds,
-                                                  onOtpChanged: _onOtpChanged,
-                                                  onBack: _goBackToEmail,
-                                                  onVerify: _verifyOtp,
-                                                  onResend: () {
-                                                    context.read<AuthBloc>().add(
-                                                      AuthOtpResendRequested(
-                                                        email: _emailController
-                                                            .text
-                                                            .trim(),
-                                                      ),
-                                                    );
-                                                    _startResendCountdown();
-                                                  },
-                                                )
-                                              : _EmailStep(
-                                                  key: const ValueKey('email'),
-                                                  emailController:
-                                                      _emailController,
-                                                  captchaController:
-                                                      _captchaController,
-                                                  captchaImageBase64: authState
-                                                      .captchaImageBase64,
-                                                  loading: authState.isLoading,
-                                                  failureMessage:
-                                                      authState.status ==
-                                                          AuthStatus.failure
-                                                      ? authState.errorMessage
-                                                      : null,
-                                                  onRefreshCaptcha: () => context
-                                                      .read<AuthBloc>()
-                                                      .add(
-                                                        AuthCaptchaRequested(),
-                                                      ),
-                                                  onSend: () =>
-                                                      _sendOtp(authState),
-                                                ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const _TricolorBar(),
-                                  ],
+                                      const _TricolorBar(),
+                                    ],
+                                  ),
+                                )
+                                .animate()
+                                .fadeIn(
+                                  delay: 80.ms,
+                                  duration: AppMotion.page,
+                                  curve: Curves.easeOutCubic,
+                                )
+                                .slideY(
+                                  begin: 0.16,
+                                  end: 0,
+                                  delay: 80.ms,
+                                  duration: 480.ms,
+                                  curve: Curves.easeOutCubic,
                                 ),
-                              )
-                              .animate()
-                              .fadeIn(
-                                delay: 80.ms,
-                                duration: AppMotion.page,
-                                curve: Curves.easeOutCubic,
-                              )
-                              .slideY(
-                                begin: 0.16,
-                                end: 0,
-                                delay: 80.ms,
-                                duration: 480.ms,
-                                curve: Curves.easeOutCubic,
+                            const SizedBox(height: AppSpacing.md),
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const HelpSupportScreen(),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.headset_mic_outlined,
+                                size: 18,
+                                color: Colors.white,
                               ),
-                          const SizedBox(height: AppSpacing.md),
-                          TextButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const HelpSupportScreen(),
+                              label: const Text(
+                                'Need Help? Contact Support',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.headset_mic_outlined,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                            label: const Text(
-                              'Need Help? Contact Support',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ),
-                          TextButton(
-                            onPressed: () => LoContactActions.openWeb(
-                              ApiConfig.privacyPolicyUrl,
-                            ),
-                            child: const Text(
-                              'Privacy Policy',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                decoration: TextDecoration.underline,
-                                decorationColor: Colors.white,
+                            TextButton(
+                              onPressed: () => LoContactActions.openWeb(
+                                ApiConfig.privacyPolicyUrl,
+                              ),
+                              child: const Text(
+                                'Privacy Policy',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  decoration: TextDecoration.underline,
+                                  decorationColor: Colors.white,
+                                ),
                               ),
                             ),
-                          ),
-                          if (kDebugMode || ApiConfig.useMockApi) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              ApiConfig.useMockApi
-                                  ? 'Mock: liaison@test.com · OTP 123456'
-                                  : 'Portal: ${ApiConfig.baseUrl}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.navy.withValues(alpha: 0.55),
+                            if (kDebugMode || ApiConfig.useMockApi) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                ApiConfig.useMockApi
+                                    ? 'Mock: liaison@test.com · OTP 123456'
+                                    : 'Portal: ${ApiConfig.baseUrl}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.navy.withValues(alpha: 0.55),
+                                ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

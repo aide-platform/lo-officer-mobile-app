@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,7 @@ import 'package:liaison_officer/core/session/session_store.dart';
 import 'package:liaison_officer/core/themes/data/local/theme_settings_local_data_source.dart';
 import 'package:liaison_officer/core/themes/presentation/bloc/theme_cubit.dart';
 import 'package:liaison_officer/core/utils/lo_contact_actions.dart';
+import 'package:liaison_officer/core/widgets/bottom_inset_tint.dart';
 import 'package:liaison_officer/features/auth/bloc/auth_bloc.dart';
 import 'package:liaison_officer/features/auth/landing_splash.dart';
 import 'package:liaison_officer/features/auth/login_screen.dart';
@@ -67,6 +70,9 @@ Future<void> main() async {
   );
 }
 
+/// Free space kept below the app on iPhones with a home indicator.
+const double _iosBottomGap = 20;
+
 class LiaisonOfficerApp extends StatelessWidget {
   const LiaisonOfficerApp({
     super.key,
@@ -94,6 +100,7 @@ class LiaisonOfficerApp extends StatelessWidget {
             title: 'Aero India LO',
             debugShowCheckedModeBanner: false,
             scaffoldMessengerKey: LoContactActions.messengerKey,
+            navigatorObservers: [pageRouteObserver],
             theme: AppTheme.themeFor(settings.palette, dark: false),
             darkTheme: AppTheme.themeFor(settings.palette, dark: true),
             themeMode: settings.mode,
@@ -106,23 +113,41 @@ class LiaisonOfficerApp extends StatelessWidget {
               // Android 15+ draws apps edge-to-edge, so screens, sheets and
               // bottom buttons ended up under the system navigation buttons.
               // Keep the whole app above them; the strip below is painted in
-              // the page colour so it does not look like a gap.
+              // the page colour so it does not look like a gap. On iPhone the
+              // tab shell paints it in the tab bar colour (BottomInsetTint).
+              //
+              // iPhone: the home indicator line only uses the lowest ~13 pt
+              // of the 34 pt bottom inset, and keeping all 34 pt free left
+              // a tall empty band under the tab bar. Keep 20 pt instead.
+              final media = MediaQuery.of(context);
+              final bottomGap = Theme.of(context).platform == TargetPlatform.iOS
+                  ? math.min(media.padding.bottom, _iosBottomGap)
+                  : media.padding.bottom;
               return DeviceIntegrityGate(
                 result: integrity,
-                child: ColoredBox(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  child: SafeArea(
-                    top: false,
-                    left: false,
-                    right: false,
-                    // Builder: read the MediaQuery SafeArea already trimmed,
-                    // or the bottom inset would be added back.
-                    child: Builder(
-                      builder: (inner) => MediaQuery(
-                        data: MediaQuery.of(inner).copyWith(
-                          textScaler: TextScaler.linear(settings.font.scale),
+                child: MediaQuery(
+                  data: media.copyWith(
+                    padding: media.padding.copyWith(bottom: bottomGap),
+                  ),
+                  child: ValueListenableBuilder<Color?>(
+                    valueListenable: bottomInsetTint,
+                    builder: (context, tint, safeArea) => ColoredBox(
+                      color: tint ?? Theme.of(context).scaffoldBackgroundColor,
+                      child: safeArea,
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      right: false,
+                      // Builder: read the MediaQuery SafeArea already trimmed,
+                      // or the bottom inset would be added back.
+                      child: Builder(
+                        builder: (inner) => MediaQuery(
+                          data: MediaQuery.of(inner).copyWith(
+                            textScaler: TextScaler.linear(settings.font.scale),
+                          ),
+                          child: child ?? const SizedBox.shrink(),
                         ),
-                        child: child ?? const SizedBox.shrink(),
                       ),
                     ),
                   ),
