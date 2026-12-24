@@ -32,8 +32,8 @@ class PushNotificationService {
     defaultValue: false,
   );
 
-  // White-on-transparent status-bar icon (res/drawable), brand tint and the
-  // full-colour app logo shown on the right, like WhatsApp-style notifications.
+  // White-on-transparent Aero India silhouette for the status bar, brand tint
+  // and the full-colour app logo shown on the right, like WhatsApp-style notifications.
   static const _smallIcon = 'ic_stat_notification';
   static const _accent = Color(0xFF0055B8);
   static const _largeIcon = DrawableResourceAndroidBitmap('@mipmap/ic_launcher');
