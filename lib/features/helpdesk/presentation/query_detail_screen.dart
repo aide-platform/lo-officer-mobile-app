@@ -7,8 +7,8 @@ import 'package:liaison_officer/core/services/pick_services.dart';
 import 'package:liaison_officer/core/widgets/app_motion.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/features/helpdesk/data/helpdesk_repository.dart';
-import 'package:liaison_officer/features/helpdesk/data/helpdesk_updates.dart';
 import 'package:liaison_officer/features/helpdesk/domain/helpdesk_models.dart';
+import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_auto_refresh.dart';
 import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_screen.dart';
 import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_widgets.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/bloc/lo_portal_bloc.dart';
@@ -68,7 +68,8 @@ class QueryDetailScreen extends StatefulWidget {
   State<QueryDetailScreen> createState() => _QueryDetailScreenState();
 }
 
-class _QueryDetailScreenState extends State<QueryDetailScreen> {
+class _QueryDetailScreenState extends State<QueryDetailScreen>
+    with HelpdeskAutoRefresh<QueryDetailScreen> {
   static const _maxComment = 200;
 
   late final HelpdeskRepository _repository =
@@ -84,42 +85,60 @@ class _QueryDetailScreenState extends State<QueryDetailScreen> {
   bool _changed = false;
   String? _error;
 
+  /// Bumped by every load and sent comment so a slow older refresh is dropped.
+  int _generation = 0;
+
   @override
   void initState() {
     super.initState();
-    HelpdeskUpdates.instance.addListener(_onPush);
     _load();
   }
 
   @override
   void dispose() {
-    HelpdeskUpdates.instance.removeListener(_onPush);
     _comment.dispose();
     super.dispose();
   }
 
-  /// A help desk push for this query arrived: reload the conversation.
-  void _onPush() {
-    if (mounted && !_loading && HelpdeskUpdates.instance.lastQueryId == widget.query.id) {
-      _load();
+  @override
+  void onHelpdeskPush(String? queryId) {
+    if (queryId == widget.query.id) refreshQuietly();
+  }
+
+  /// Updates status and replies in place; a comment being typed is kept.
+  @override
+  Future<void> refreshQuietly() async {
+    if (_loading || _sending) return;
+    final generation = _generation;
+    try {
+      final detail = await _repository.fetchQuery(widget.query.id);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _query = detail.query;
+        _conversation = detail.messages;
+        _error = null;
+      });
+    } catch (_) {
+      // The next refresh tries again.
     }
   }
 
   Future<void> _load() async {
+    final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final detail = await _repository.fetchQuery(widget.query.id);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _query = detail.query;
         _conversation = detail.messages;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
         _error = apiErrorMessage(error, fallback: 'Could not load replies.');
@@ -155,9 +174,12 @@ class _QueryDetailScreenState extends State<QueryDetailScreen> {
         files: List.of(_attachments),
       );
       if (!mounted) return;
+      _generation++;
       setState(() {
         _query = detail.query;
         _conversation = detail.messages;
+        _loading = false;
+        _error = null;
         _comment.clear();
         _attachments.clear();
         _sending = false;

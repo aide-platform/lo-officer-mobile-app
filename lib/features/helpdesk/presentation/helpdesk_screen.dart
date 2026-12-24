@@ -7,9 +7,9 @@ import 'package:liaison_officer/core/widgets/app_motion.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/core/widgets/liaison_brand_header.dart';
 import 'package:liaison_officer/features/helpdesk/data/helpdesk_repository.dart';
-import 'package:liaison_officer/features/helpdesk/data/helpdesk_updates.dart';
 import 'package:liaison_officer/features/helpdesk/domain/helpdesk_models.dart';
 import 'package:liaison_officer/features/helpdesk/presentation/ask_help_screen.dart';
+import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_auto_refresh.dart';
 import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_widgets.dart';
 import 'package:liaison_officer/features/helpdesk/presentation/query_detail_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/bloc/lo_portal_bloc.dart';
@@ -42,7 +42,8 @@ class HelpdeskScreen extends StatefulWidget {
   State<HelpdeskScreen> createState() => _HelpdeskScreenState();
 }
 
-class _HelpdeskScreenState extends State<HelpdeskScreen> {
+class _HelpdeskScreenState extends State<HelpdeskScreen>
+    with HelpdeskAutoRefresh<HelpdeskScreen> {
   late final HelpdeskRepository _repository =
       widget.repository ?? HelpdeskRepository();
   final _search = TextEditingController();
@@ -64,21 +65,49 @@ class _HelpdeskScreenState extends State<HelpdeskScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    HelpdeskUpdates.instance.addListener(_onPush);
     _reload();
   }
 
   @override
   void dispose() {
-    HelpdeskUpdates.instance.removeListener(_onPush);
     _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
 
-  /// A help desk push arrived: refresh statuses quietly.
-  void _onPush() {
-    if (mounted && !_loading) _reload(showSpinner: false);
+  /// Updates the newest page in place. Older pages already loaded stay, so
+  /// the scroll position does not jump, and a failure changes nothing.
+  @override
+  Future<void> refreshQuietly() async {
+    if (_loading || _loadingMore) return;
+    final generation = _generation;
+    try {
+      final newest = await _repository.fetchQueries(
+        page: 0,
+        search: _appliedSearch,
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = null;
+        if (_page == 0) {
+          _queries = newest;
+          _hasMore = newest.length == HelpdeskRepository.pageSize;
+        } else {
+          _queries = _withoutRepeats(newest, _queries);
+        }
+      });
+    } catch (_) {
+      // The next refresh tries again.
+    }
+  }
+
+  /// [first], then the queries of [rest] that are not already in it.
+  static List<HelpdeskQuery> _withoutRepeats(
+    List<HelpdeskQuery> first,
+    List<HelpdeskQuery> rest,
+  ) {
+    final ids = first.map((q) => q.id).toSet();
+    return [...first, ...rest.where((q) => !ids.contains(q.id))];
   }
 
   void _onScroll() {
@@ -90,6 +119,7 @@ class _HelpdeskScreenState extends State<HelpdeskScreen> {
     final generation = ++_generation;
     setState(() {
       if (showSpinner) _loading = true;
+      _loadingMore = false;
       _error = null;
     });
     try {
@@ -126,7 +156,7 @@ class _HelpdeskScreenState extends State<HelpdeskScreen> {
       );
       if (!mounted || generation != _generation) return;
       setState(() {
-        _queries = [..._queries, ...items];
+        _queries = _withoutRepeats(_queries, items);
         _page += 1;
         _hasMore = items.length == HelpdeskRepository.pageSize;
         _loadingMore = false;
@@ -171,7 +201,13 @@ class _HelpdeskScreenState extends State<HelpdeskScreen> {
       query: query,
       email: widget.email,
     );
-    if (changed == true && mounted) _reload(showSpinner: false);
+    if (!mounted) return;
+    if (changed == true) {
+      _reload(showSpinner: false);
+    } else {
+      refreshQuietly();
+    }
+
   }
 
   @override
