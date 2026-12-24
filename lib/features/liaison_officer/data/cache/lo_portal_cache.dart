@@ -23,33 +23,9 @@ class LoPortalCache {
       await SecureCache.delete(_profileKey);
       return;
     }
-    await SecureCache.write(
-      _profileKey,
-      jsonEncode({
-        'id': profile.id,
-        'firstName': profile.firstName,
-        'lastName': profile.lastName,
-        'fullName': profile.fullName,
-        'orgName': profile.orgName,
-        'orgTypeName': profile.orgTypeName,
-        'officialEmail': profile.officialEmail,
-        'personalEmail': profile.personalEmail,
-        'officialContact': profile.officialContact,
-        'personalContact': profile.personalContact,
-        'whatsappNumber': profile.whatsappNumber,
-        'profileStatus': profile.profileStatus,
-        'profileComplete': profile.profileComplete,
-        'designation': profile.designation,
-        'rank': profile.rank,
-        'dateOfBirth': profile.dateOfBirth,
-        'orgIdNumber': profile.orgIdNumber,
-        'aadhaarNumber': profile.aadhaarNumber,
-        'trouserWaist': profile.trouserWaist,
-        'trouserLength': profile.trouserLength,
-        'blazerChest': profile.blazerChest,
-        'blazerSleeve': profile.blazerSleeve,
-      }),
-    );
+    // Full DTO: a partial snapshot showed uploaded documents as "Pending"
+    // whenever the app fell back to the cache (slow or no network).
+    await SecureCache.write(_profileKey, jsonEncode(profile.toJson()));
   }
 
   static Future<LiaisonOfficerDto?> loadProfile() async {

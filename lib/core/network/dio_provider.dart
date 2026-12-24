@@ -79,7 +79,15 @@ Dio createDio({
 bool _isUserReadable(String message) {
   final m = message.trim();
   if (m.isEmpty || m.length > 300) return false;
+  if (_isTechnicalMessage(m)) return false;
   return !looksLikeHtml(m);
+}
+
+/// Gateway codes ("Error-012") and Spring Security's default 401 text.
+/// They mean nothing to a Liaison Officer, so the status decides the message.
+bool _isTechnicalMessage(String message) {
+  return RegExp(r'^Error-\d+$', caseSensitive: false).hasMatch(message) ||
+      message.toLowerCase().contains('full authentication is required');
 }
 
 /// True when [text] is (part of) an HTML document.
