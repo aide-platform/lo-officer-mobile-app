@@ -4,8 +4,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:liaison_officer/core/config/api_config.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
+import 'package:liaison_officer/core/network/api_error_message.dart';
 import 'package:liaison_officer/core/network/api_exception.dart';
 import 'package:liaison_officer/core/network/certificate_pinning.dart';
+import 'package:liaison_officer/core/network/user_message.dart';
 import 'package:liaison_officer/core/session/session_store.dart';
 
 /// Shared Dio client for CAP.
@@ -50,13 +52,17 @@ Dio createDio({
             'failed: ${status ?? error.type.name}',
           );
         }
-        String message = error.message ?? 'Request failed';
-        final data = error.response?.data;
-        final parsed = _messageFromBody(data);
-        if (parsed != null && parsed.isNotEmpty) message = parsed;
-        // A gateway / proxy error page (HTML) or any non-JSON body is not
-        // something to show the user; describe the failure instead.
-        if (status != null && !_isUserReadable(message)) {
+        // Only a readable 4xx text from the server ("Invalid OTP") is for the
+        // user. A 5xx text describes our systems, so it is never shown.
+        final fromServer = _messageFromBody(error.response?.data);
+        final String message;
+        if (status == null) {
+          message = noResponseMessage(error) ?? genericErrorMessage;
+        } else if (status < 500 &&
+            fromServer != null &&
+            isUserReadable(fromServer)) {
+          message = fromServer;
+        } else {
           message = _messageForStatus(status);
         }
         handler.reject(
@@ -75,34 +81,9 @@ Dio createDio({
   return dio;
 }
 
-/// False for HTML pages and long raw bodies, which are never a real message.
-bool _isUserReadable(String message) {
-  final m = message.trim();
-  if (m.isEmpty || m.length > 300) return false;
-  if (_isTechnicalMessage(m)) return false;
-  return !looksLikeHtml(m);
-}
-
-/// Gateway codes ("Error-012") and Spring Security's default 401 text.
-/// They mean nothing to a Liaison Officer, so the status decides the message.
-bool _isTechnicalMessage(String message) {
-  return RegExp(r'^Error-\d+$', caseSensitive: false).hasMatch(message) ||
-      message.toLowerCase().contains('full authentication is required');
-}
-
-/// True when [text] is (part of) an HTML document.
-bool looksLikeHtml(String text) {
-  final t = text.trimLeft().toLowerCase();
-  return t.startsWith('<!doctype') ||
-      t.startsWith('<html') ||
-      t.contains('<html') ||
-      t.contains('</head>') ||
-      t.contains('<body');
-}
-
 String _messageForStatus(int status) {
   if (status == 502 || status == 503 || status == 504) {
-    return 'The server is temporarily unavailable. Please try again in a minute.';
+    return serverUnavailableMessage;
   }
   if (status == 401 || status == 403) {
     return 'Your session has expired or you do not have access. Please sign in again.';
@@ -110,10 +91,7 @@ String _messageForStatus(int status) {
   if (status == 404) {
     return 'This service is not available right now. Please try again later.';
   }
-  if (status >= 500) {
-    return 'The server ran into a problem ($status). Please try again.';
-  }
-  return 'Request failed ($status). Please try again.';
+  return genericErrorMessage;
 }
 
 String? _messageFromBody(Object? data) {

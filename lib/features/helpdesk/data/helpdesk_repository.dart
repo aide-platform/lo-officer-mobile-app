@@ -4,6 +4,7 @@ import 'package:liaison_officer/core/config/api_config.dart';
 import 'package:liaison_officer/core/network/aide_response.dart';
 import 'package:liaison_officer/core/network/api_exception.dart';
 import 'package:liaison_officer/core/network/dio_provider.dart';
+import 'package:liaison_officer/core/network/user_message.dart';
 import 'package:liaison_officer/core/services/pick_services.dart';
 import 'package:liaison_officer/features/helpdesk/domain/helpdesk_models.dart';
 
@@ -138,7 +139,7 @@ class HelpdeskRepository {
 
   HelpdeskQueryDetail _detail(Response<dynamic> res) {
     final data = AideResponse.unwrap(res.data).data;
-    if (data is! Map) throw ApiException('Unexpected response.');
+    if (data is! Map) throw ApiException(genericErrorMessage);
     return HelpdeskQueryDetail.fromJson(Map<String, dynamic>.from(data));
   }
 

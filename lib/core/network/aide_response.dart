@@ -1,4 +1,5 @@
 import 'api_exception.dart';
+import 'user_message.dart';
 
 /// CAP envelope: `{ success, message, data, errorCode, timestamp }`.
 class AideResponse<T> {
@@ -35,12 +36,12 @@ class AideResponse<T> {
     T Function(dynamic raw)? parseData,
   }) {
     if (body is! Map) {
-      throw ApiException('Unexpected response shape.');
+      throw ApiException(genericErrorMessage);
     }
     final map = Map<String, dynamic>.from(body);
     final parsed = AideResponse.fromJson(map, parseData);
     if (parsed.success == false) {
-      throw ApiException(parsed.message ?? 'Request failed', statusCode: null);
+      throw ApiException(parsed.message ?? genericErrorMessage, statusCode: null);
     }
     return parsed;
   }
@@ -48,7 +49,7 @@ class AideResponse<T> {
   static Map<String, dynamic> asMap(dynamic raw) {
     if (raw is Map<String, dynamic>) return raw;
     if (raw is Map) return Map<String, dynamic>.from(raw);
-    throw ApiException('Expected object payload.');
+    throw ApiException(genericErrorMessage);
   }
 
   static List<Map<String, dynamic>> asMapList(dynamic raw) {
