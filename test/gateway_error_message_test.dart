@@ -45,7 +45,7 @@ Future<String> _shown(int status, String message) async {
 
 void main() {
   const unavailable =
-      'The server is temporarily unavailable. Please try again in a minute.';
+      'The service is temporarily unavailable. Please try again in a minute.';
   const signIn =
       'Your session has expired or you do not have access. Please sign in again.';
 

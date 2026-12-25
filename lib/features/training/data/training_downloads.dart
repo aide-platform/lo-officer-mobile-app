@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:liaison_officer/core/config/api_config.dart';
 import 'package:liaison_officer/core/di/app_dependencies.dart';
+import 'package:liaison_officer/core/network/api_error_message.dart';
 import 'package:liaison_officer/core/network/api_exception.dart';
 import 'package:liaison_officer/core/services/device_downloads.dart';
 import 'package:liaison_officer/features/training/domain/training_material.dart';
@@ -161,7 +162,7 @@ class TrainingDownloads extends ChangeNotifier {
     } catch (e) {
       _fail(
         m,
-        e is ApiException ? e.message : 'Download failed. Please try again.',
+        apiErrorMessage(e, fallback: 'Download failed. Please try again.'),
       );
     } finally {
       _tokens.remove(m.id);
@@ -329,7 +330,7 @@ class TrainingDownloads extends ChangeNotifier {
     } catch (e) {
       _fail(
         m,
-        e is ApiException ? e.message : 'Download failed. Please try again.',
+        apiErrorMessage(e, fallback: 'Download failed. Please try again.'),
       );
       return false;
     } finally {
@@ -364,14 +365,12 @@ class TrainingDownloads extends ChangeNotifier {
   }
 
   static String _messageOf(DioException e) {
-    final wrapped = e.error;
-    if (wrapped is ApiException) return wrapped.message;
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout) {
       return 'Network problem. Tap to resume when you are back online.';
     }
-    return 'Download failed. Please try again.';
+    return apiErrorMessage(e, fallback: 'Download failed. Please try again.');
   }
 
   /// Display name with the server's extension, safe for a file name.

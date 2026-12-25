@@ -6,6 +6,7 @@ import 'package:liaison_officer/core/config/api_config.dart';
 import 'package:liaison_officer/core/network/aide_response.dart';
 import 'package:liaison_officer/core/network/api_exception.dart';
 import 'package:liaison_officer/core/network/dio_provider.dart';
+import 'package:liaison_officer/core/network/user_message.dart';
 import 'package:liaison_officer/core/session/session_store.dart';
 import 'package:liaison_officer/features/liaison_officer/data/cache/lo_offline_store.dart';
 import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
@@ -60,7 +61,7 @@ class DioLoPortalRepository implements LoPortalRepository {
       parseData: (raw) => LiaisonOfficerDto.fromJson(AideResponse.asMap(raw)),
     );
     final data = aide.data;
-    if (data == null) throw ApiException('Empty profile response.');
+    if (data == null) throw ApiException(genericErrorMessage);
     return data;
   }
 
@@ -104,7 +105,7 @@ class DioLoPortalRepository implements LoPortalRepository {
       parseData: (raw) => LoTaskDto.fromJson(AideResponse.asMap(raw)),
     );
     final data = aide.data;
-    if (data == null) throw ApiException('Empty task response.');
+    if (data == null) throw ApiException(genericErrorMessage);
     return data;
   }
 
@@ -125,7 +126,7 @@ class DioLoPortalRepository implements LoPortalRepository {
       parseData: (raw) => MyLoAssignmentDto.fromJson(AideResponse.asMap(raw)),
     );
     final data = aide.data;
-    if (data == null) throw ApiException('Empty travel response.');
+    if (data == null) throw ApiException(genericErrorMessage);
     return data;
   }
 
@@ -150,7 +151,7 @@ class DioLoPortalRepository implements LoPortalRepository {
       parseData: (raw) => MyLoAssignmentDto.fromJson(AideResponse.asMap(raw)),
     );
     final data = aide.data;
-    if (data == null) throw ApiException('Empty arrival-flight response.');
+    if (data == null) throw ApiException(genericErrorMessage);
     return data;
   }
 
@@ -541,27 +542,28 @@ class DioLoPortalRepository implements LoPortalRepository {
       if (message != null) {
         throw ApiException(message, statusCode: res.statusCode);
       }
-      if (bytes.isEmpty) throw ApiException('File was empty.');
+      if (bytes.isEmpty) throw ApiException('The file could not be opened. Please try again.');
       return bytes;
     } on DioException catch (e) {
+      // Already turned into a user message by the shared client.
+      final wrapped = e.error;
+      if (wrapped is ApiException) throw wrapped;
       final parsed = _jsonMessage(e.response?.data);
       if (parsed != null) {
         throw ApiException(parsed, statusCode: e.response?.statusCode);
       }
-      final wrapped = e.error;
-      if (wrapped is ApiException) throw wrapped;
       rethrow;
     }
   }
 
   List<int> _pdfBytes(List<int> bytes) {
     if (bytes.isEmpty) {
-      throw ApiException('Badge file was empty.');
+      throw ApiException('The badge is not available right now. Please try again.');
     }
     final message = _jsonMessage(bytes);
     if (message != null) throw ApiException(message);
     if (!_isPdf(bytes)) {
-      throw ApiException('Badge download did not return a PDF.');
+      throw ApiException('The badge is not available right now. Please try again.');
     }
     return bytes;
   }

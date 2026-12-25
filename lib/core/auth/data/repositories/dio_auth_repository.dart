@@ -47,9 +47,8 @@ class DioAuthRepository implements AuthRepository {
         imageBase64: data.imageBase64,
       );
     } on DioException catch (e) {
-      final api = e.error;
       return CaptchaResult.failure(
-        api is ApiException ? api.message : 'Unable to load CAPTCHA.',
+        apiErrorMessage(e, fallback: 'Unable to load CAPTCHA.'),
       );
     }
   }
@@ -75,12 +74,13 @@ class DioAuthRepository implements AuthRepository {
         message: aide.message ?? 'OTP sent successfully.',
       );
     } on DioException catch (e) {
-      final api = e.error;
       return AuthOtpResult.failure(
-        api is ApiException ? api.message : 'Unable to send OTP.',
+        apiErrorMessage(e, fallback: 'Unable to send OTP.'),
       );
     } catch (e) {
-      return AuthOtpResult.failure(e.toString());
+      return AuthOtpResult.failure(
+        apiErrorMessage(e, fallback: 'Unable to send OTP.'),
+      );
     }
   }
 
@@ -97,9 +97,8 @@ class DioAuthRepository implements AuthRepository {
         message: aide.message ?? 'OTP resent successfully.',
       );
     } on DioException catch (e) {
-      final api = e.error;
       return AuthOtpResult.failure(
-        api is ApiException ? api.message : 'Unable to resend OTP.',
+        apiErrorMessage(e, fallback: 'Unable to resend OTP.'),
       );
     }
   }
@@ -123,7 +122,7 @@ class DioAuthRepository implements AuthRepository {
       );
       final jwt = aide.data;
       if (jwt == null || jwt.accessToken.isEmpty) {
-        return const AuthOtpResult.failure('Login response missing token.');
+        return const AuthOtpResult.failure('Unable to sign in. Please try again.');
       }
       return AuthOtpResult.success(
         email: jwt.email.isNotEmpty ? jwt.email : email.trim().toLowerCase(),
@@ -134,9 +133,8 @@ class DioAuthRepository implements AuthRepository {
         userId: jwt.userId,
       );
     } on DioException catch (e) {
-      final api = e.error;
       return AuthOtpResult.failure(
-        api is ApiException ? api.message : 'Invalid OTP.',
+        apiErrorMessage(e, fallback: 'Unable to verify OTP. Please try again.'),
       );
     }
   }

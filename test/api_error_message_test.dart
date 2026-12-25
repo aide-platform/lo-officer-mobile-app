@@ -18,7 +18,7 @@ void main() {
     );
     final message = apiErrorMessage(error);
     expect(message, isNot(contains('<')));
-    expect(message, contains('temporarily unavailable'));
+    expect(message, 'Something went wrong. Please try again.');
   });
 
   test('JSON server messages still come through', () {

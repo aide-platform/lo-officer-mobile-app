@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
@@ -174,8 +173,6 @@ class _LoPortalShellState extends State<LoPortalShell> {
                 sharePositionOrigin: DeviceDownloads.shareOrigin(),
               );
             }
-          } on PlatformException catch (e) {
-            shareError = e.message ?? e.code;
           } catch (e) {
             shareError = e;
           }

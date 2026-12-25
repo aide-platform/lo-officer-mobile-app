@@ -993,11 +993,11 @@ class LoPortalBloc extends Bloc<LoPortalEvent, LoPortalState> {
         tasks: state.tasks,
         leadMinutes: event.minutes,
       );
-    } catch (e) {
+    } catch (_) {
       emit(
         state.copyWith(
           status: LoPortalStatus.failure,
-          errorMessage: 'Could not schedule task reminders: $e',
+          errorMessage: 'Could not set task reminders. Please try again.',
         ),
       );
     }
