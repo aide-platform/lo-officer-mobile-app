@@ -385,6 +385,12 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
       _showError('Only JPEG / JPG / PNG images are allowed.');
       return;
     }
+    final valid = await ImagePickService.isJpegOrPng(file.bytes);
+    if (!mounted) return;
+    if (!valid) {
+      _showError('This file is not a valid image. Please choose another one.');
+      return;
+    }
     // Defer API upload until final Submit (wizard / edit).
     setState(() {
       _uploadNames[kind] = file.filename;

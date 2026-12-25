@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -122,6 +125,30 @@ class ImagePickService {
         );
       }
       return null;
+    }
+  }
+
+  /// True when [bytes] are a complete JPEG or PNG picture. The name and mime
+  /// type say nothing about the content (CIRA audit 2.1). The server checks
+  /// again; this only gives the officer an answer before the upload.
+  static Future<bool> isJpegOrPng(Uint8List bytes) async {
+    bool startsWith(List<int> magic) =>
+        bytes.length > magic.length &&
+        listEquals(bytes.sublist(0, magic.length), magic);
+    if (!startsWith(const [0xFF, 0xD8, 0xFF]) &&
+        !startsWith(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) {
+      return false;
+    }
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      try {
+        (await codec.getNextFrame()).image.dispose();
+      } finally {
+        codec.dispose();
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

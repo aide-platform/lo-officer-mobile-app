@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:liaison_officer/core/storage/secure_cache.dart';
 import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
 
@@ -14,9 +13,13 @@ class LoPortalCache {
   static const _alertsKey = 'cap_lo_alerts';
   static const _helplinesKey = 'cap_lo_helplines';
 
-  // Profile (Aadhaar, DOB, contacts), delegates (contacts, passports) and
-  // tasks are personal data: they live in [SecureCache], not plain prefs.
-  // Alerts and helplines stay in SharedPreferences.
+  // Everything here is personal data (Aadhaar, contacts, passports, delegate
+  // names in alerts, phone numbers in helplines), so all of it lives in
+  // [SecureCache], not plain prefs (CIRA audit 2.5).
+
+  /// Runs alert writes one after another: each one reads, changes and saves
+  /// the whole list, so two at the same time would lose an alert.
+  static Future<void> _alertWrites = Future<void>.value();
 
   static Future<void> saveProfile(LiaisonOfficerDto? profile) async {
     if (profile == null) {
@@ -80,9 +83,21 @@ class LoPortalCache {
     required String body,
     String? dedupeKey,
     String? at,
+  }) {
+    final write = _alertWrites.then(
+      (_) => _insertAlert(title: title, body: body, dedupeKey: dedupeKey, at: at),
+    );
+    _alertWrites = write.catchError((Object _) {});
+    return write;
+  }
+
+  static Future<void> _insertAlert({
+    required String title,
+    required String body,
+    String? dedupeKey,
+    String? at,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = _decodeAlerts(prefs.getString(_alertsKey));
+    final list = _decodeAlerts(await SecureCache.read(_alertsKey));
     if (dedupeKey != null) {
       for (final entry in list) {
         if (entry is Map && entry['key'] == dedupeKey) return;
@@ -98,7 +113,7 @@ class LoPortalCache {
     // Newest first by timestamp, so an older server message added late
     // does not jump above fresher local alerts.
     list.sort((a, b) => _alertTime(b).compareTo(_alertTime(a)));
-    await prefs.setString(_alertsKey, jsonEncode(list.take(50).toList()));
+    await SecureCache.write(_alertsKey, jsonEncode(list.take(50).toList()));
   }
 
   /// Stored alerts, or an empty list when the value is missing or corrupt.
@@ -119,16 +134,14 @@ class LoPortalCache {
   }
 
   static Future<void> saveHelplines(List<LoHelplineDto> items) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    await SecureCache.write(
       _helplinesKey,
       jsonEncode(items.map((h) => h.toJson()).toList()),
     );
   }
 
   static Future<List<LoHelplineDto>> loadHelplines() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_helplinesKey);
+    final raw = await SecureCache.read(_helplinesKey);
     if (raw == null) return const [];
     final list = jsonDecode(raw) as List;
     return LoHelplineDto.visible(
@@ -144,18 +157,19 @@ class LoPortalCache {
     await SecureCache.delete(_profileKey);
     await SecureCache.delete(_delegatesKey);
     await SecureCache.delete(_tasksKey);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_alertsKey);
-    await prefs.remove(_helplinesKey);
+    // After any alert still being written, or it would come back.
+    await _alertWrites;
+    await SecureCache.delete(_alertsKey);
+    await SecureCache.delete(_helplinesKey);
   }
 
   static Future<List<Map<String, dynamic>>> loadAlerts() async {
-    final prefs = await SharedPreferences.getInstance();
+    final alerts = _decodeAlerts(await SecureCache.read(_alertsKey));
     // Dedupe-by-key once at read time so pre-existing duplicates (written
     // before the pushAlert dedupeKey landed) collapse to the newest entry.
     final seen = <String>{};
     final out = <Map<String, dynamic>>[];
-    for (final e in _decodeAlerts(prefs.getString(_alertsKey)).whereType<Map>()) {
+    for (final e in alerts.whereType<Map>()) {
       final m = Map<String, dynamic>.from(e);
       final k = m['key'];
       if (k is String && k.isNotEmpty) {
