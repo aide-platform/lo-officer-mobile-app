@@ -127,6 +127,8 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Compiled against by EncryptedInstallationsRegistrar; the version the Firebase plugins resolve to.
+    implementation("com.google.firebase:firebase-installations:19.1.2")
 }
 
 // Release builds stay valid without a Firebase project. Drop a real
