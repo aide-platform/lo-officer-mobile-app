@@ -16,6 +16,10 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Session statistics off: their upload queue keeps the Firebase token in a plain database (CIRA audit 2.7). Crash reports are not affected. -->
+        <meta-data
+            android:name="firebase_sessions_enabled"
+            android:value="false"/>
         <!-- Firebase tokens encrypted at rest (CIRA audit 2.7): our registrar replaces the SDK's own, see EncryptedInstallationsRegistrar. -->
         <service
             android:name="com.google.firebase.components.ComponentDiscoveryService"
