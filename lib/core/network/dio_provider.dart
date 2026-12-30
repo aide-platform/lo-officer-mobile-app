@@ -8,6 +8,7 @@ import 'package:liaison_officer/core/network/api_error_message.dart';
 import 'package:liaison_officer/core/network/api_exception.dart';
 import 'package:liaison_officer/core/network/certificate_pinning.dart';
 import 'package:liaison_officer/core/network/user_message.dart';
+import 'package:liaison_officer/core/services/device_attestation_reporter.dart';
 import 'package:liaison_officer/core/session/session_store.dart';
 
 /// Shared Dio client for CAP.
@@ -33,6 +34,7 @@ Dio createDio({
 
   applyCertificatePinning(dio);
   dio.interceptors.add(LoHttpPerformanceInterceptor());
+  dio.interceptors.add(DeviceProofInterceptor(dio));
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) {
