@@ -7,6 +7,10 @@ import 'package:liaison_officer/core/services/device_attestation_reporter.dart';
 
 /// Refuses calls without the right proof, as DeviceProofFilter does.
 class _Server implements HttpClientAdapter {
+  _Server({this.behindNginx = false});
+
+  /// nginx swaps the 403 answer for its own page, without our header.
+  final bool behindNginx;
   final bodies = <String>[];
 
   @override
@@ -21,7 +25,7 @@ class _Server implements HttpClientAdapter {
     final ok = options.headers[DeviceProofInterceptor.proofHeader] == 'good';
     return ResponseBody.fromString('{}', ok ? 200 : 403, headers: {
       'content-type': ['application/json'],
-      if (!ok) DeviceProofInterceptor.requiredHeader: ['required'],
+      if (!ok && !behindNginx) DeviceProofInterceptor.requiredHeader: ['required'],
     });
   }
 
@@ -30,12 +34,22 @@ class _Server implements HttpClientAdapter {
 }
 
 void main() {
-  (Dio, _Server) client(String? proof) {
-    final server = _Server();
+  (Dio, _Server) client(
+    String? proof, {
+    String? first,
+    bool behindNginx = false,
+    bool refused = false,
+  }) {
+    final server = _Server(behindNginx: behindNginx);
     final dio = Dio(BaseOptions(baseUrl: 'https://test.invalid'))
       ..httpClientAdapter = server;
     dio.interceptors.add(
-      DeviceProofInterceptor(dio, obtainProof: () async => proof),
+      DeviceProofInterceptor(
+        dio,
+        proofForCall: () async => first,
+        obtainProof: () async => proof,
+        refused: () => refused,
+      ),
     );
     return (dio, server);
   }
@@ -43,6 +57,47 @@ void main() {
   Matcher refused() => throwsA(
     isA<DioException>().having((e) => e.response?.statusCode, 'status', 403),
   );
+
+  test('waits for the proof, so the first call already passes', () async {
+    final (dio, server) = client(null, first: 'good');
+    expect((await dio.get<dynamic>('/a')).statusCode, 200);
+    expect(server.bodies.length, 1);
+  });
+
+  test('repeats the call when nginx dropped the header', () async {
+    final (dio, server) = client('good', behindNginx: true);
+    expect((await dio.get<dynamic>('/a')).statusCode, 200);
+    expect(server.bodies.length, 2);
+  });
+
+  test('a 403 for another reason is not repeated', () async {
+    final (dio, server) = client('good', first: 'other', behindNginx: true);
+    await expectLater(dio.get<dynamic>('/a'), refused());
+    expect(server.bodies.length, 1);
+  });
+
+  test('attestation calls never wait for a proof', () async {
+    final (dio, server) = client('good', first: 'good');
+    await expectLater(
+      dio.get<dynamic>('/app/device/attestation/challenge'),
+      refused(),
+    );
+    expect(server.bodies.length, 1);
+  });
+
+  test('a refused phone gets the clear message', () async {
+    final (dio, _) = client(null, behindNginx: true, refused: true);
+    await expectLater(
+      dio.get<dynamic>('/a'),
+      throwsA(
+        isA<DioException>().having(
+          (e) => (e.response?.data as Map)['message'],
+          'message',
+          DeviceProofInterceptor.refusedMessage,
+        ),
+      ),
+    );
+  });
 
   test('attests and repeats the call once', () async {
     final (dio, server) = client('good');

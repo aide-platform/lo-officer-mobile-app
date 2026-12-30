@@ -20,12 +20,34 @@ class DeviceAttestationReporter {
   static String? _proofToken;
   static Future<String?>? _running;
   static String? _runningToken;
+  static String? _triedToken;
+  static String? _refusedToken;
 
   /// The proof for the current login, or null when there is none (yet).
   static String? get proof {
     final token = SessionStore.current?.accessToken;
     return token != null && token == _proofToken ? _proof : null;
   }
+
+  /// True when the server checked this phone and will not let it in.
+  static bool get refused {
+    final token = SessionStore.current?.accessToken;
+    return token != null && token == _refusedToken;
+  }
+
+  /// The proof to send with a call. Waits for the first attestation of this
+  /// login; after a failed one, calls go out at once and a 403 tries again.
+  static Future<String?> proofForCall() async {
+    final current = proof;
+    if (current != null) return current;
+    final token = SessionStore.current?.accessToken;
+    if (token == null || (_triedToken == token && _running == null)) {
+      return null;
+    }
+    return obtainProof().timeout(_longestWait, onTimeout: () => null);
+  }
+
+  static const _longestWait = Duration(seconds: 10);
 
   static Future<void> reportIfSignedIn() async {
     await obtainProof();
@@ -48,6 +70,7 @@ class DeviceAttestationReporter {
     _runningToken = token;
     late final Future<String?> attempt;
     attempt = _attest(token).whenComplete(() {
+      _triedToken = token;
       if (identical(_running, attempt)) _running = null;
     });
     return _running = attempt;
@@ -65,6 +88,7 @@ class DeviceAttestationReporter {
         ApiConfig.deviceAttestationPath,
         data: {'challenge': challenge, 'certificateChain': chain},
       ));
+      _refusedToken = result['allow'] == false ? token : null;
       final proof = result['proof'];
       if (proof is! String) return null;
       _proof = proof;
@@ -83,11 +107,24 @@ class DeviceAttestationReporter {
   }
 }
 
-/// Adds the device proof to each call. When the server asks for one, attests
-/// and repeats the call once.
+/// Adds the device proof to each call. When a call without a proof gets 403,
+/// or the server asks for a new one, attests and repeats the call once.
+///
+/// The missing proof decides, not only [requiredHeader]: nginx replaces 403
+/// answers with its own page, which drops that header and our message.
 class DeviceProofInterceptor extends Interceptor {
-  DeviceProofInterceptor(this._dio, {Future<String?> Function()? obtainProof})
-    : _obtainProof = obtainProof ?? DeviceAttestationReporter.obtainProof;
+  DeviceProofInterceptor(
+    this._dio, {
+    Future<String?> Function()? proofForCall,
+    Future<String?> Function()? obtainProof,
+    bool Function()? refused,
+  }) : _proofForCall = proofForCall ?? DeviceAttestationReporter.proofForCall,
+       _obtainProof = obtainProof ?? DeviceAttestationReporter.obtainProof,
+       _refused = refused ?? (() => DeviceAttestationReporter.refused);
+
+  static const refusedMessage =
+      'This phone did not pass the security check. '
+      'Please use the official app on a phone that is not rooted.';
 
   static const proofHeader = 'X-Device-Proof';
   static const platformHeader = 'X-App-Platform';
@@ -95,15 +132,28 @@ class DeviceProofInterceptor extends Interceptor {
   static const _retried = 'deviceProofRetried';
 
   final Dio _dio;
+  final Future<String?> Function() _proofForCall;
   final Future<String?> Function() _obtainProof;
+  final bool Function() _refused;
+
+  /// The attestation calls cannot wait for their own result, and login or
+  /// logout needs no proof.
+  static bool _needsNoProof(RequestOptions options) =>
+      options.path.contains('/device/attestation') ||
+      options.path.contains('/api/auth/');
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
     options.headers[platformHeader] = defaultTargetPlatform == TargetPlatform.iOS
         ? 'ios'
         : 'android';
-    final proof = DeviceAttestationReporter.proof;
-    if (proof != null) options.headers[proofHeader] = proof;
+    if (!_needsNoProof(options) && !options.headers.containsKey(proofHeader)) {
+      final proof = await _proofForCall();
+      if (proof != null) options.headers[proofHeader] = proof;
+    }
     handler.next(options);
   }
 
@@ -113,12 +163,20 @@ class DeviceProofInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final options = err.requestOptions;
-    if (err.response?.headers.value(requiredHeader) != 'required' ||
-        options.extra[_retried] == true) {
+    final response = err.response;
+    final proofMissing =
+        response?.statusCode == 403 && !options.headers.containsKey(proofHeader);
+    final proofAsked = response?.headers.value(requiredHeader) == 'required';
+    if (_needsNoProof(options) ||
+        options.extra[_retried] == true ||
+        !(proofMissing || proofAsked)) {
       return handler.next(err);
     }
     final proof = await _obtainProof();
-    if (proof == null) return handler.next(err);
+    if (proof == null) {
+      if (_refused()) response?.data = {'message': refusedMessage};
+      return handler.next(err);
+    }
     options.extra[_retried] = true;
     options.headers[proofHeader] = proof;
     // A form can be sent only once, so the repeat needs a copy.
