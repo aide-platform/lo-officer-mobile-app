@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liaison_officer/core/di/app_dependencies.dart';
 import 'package:liaison_officer/core/routing/role_home_router.dart';
 import 'package:liaison_officer/core/security/device_integrity.dart';
+import 'package:liaison_officer/core/services/device_attestation_reporter.dart';
 import 'package:liaison_officer/core/services/fcm_device_registrar.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 import 'package:liaison_officer/core/services/push_notification_service.dart';
@@ -61,6 +63,7 @@ Future<void> main() async {
     debugPrint('FCM register skipped: $e');
   }
   final integrity = await DeviceIntegrity.check();
+  unawaited(DeviceAttestationReporter.reportIfSignedIn());
   runApp(
     LiaisonOfficerApp(
       themeCubit: themeCubit,

@@ -69,9 +69,29 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "check" -> result.success(DeviceIntegrity.check(this))
+                    "attest" -> attest(call, result)
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Key attestation for the server-side device check (CIRA / VAPT
+     * root-detection finding). Returns the certificate chain for the issued
+     * challenge; a failure is reported as an error and, in monitor mode, logged
+     * by the Dart side.
+     */
+    private fun attest(call: MethodCall, result: MethodChannel.Result) {
+        val challenge = call.argument<ByteArray>("challenge")
+        if (challenge == null || challenge.isEmpty()) {
+            result.error("BAD_ARGS", "A challenge is required.", null)
+            return
+        }
+        try {
+            result.success(KeyAttestationProvider.attest(challenge))
+        } catch (e: Exception) {
+            result.error("ATTEST_FAILED", e.message ?: "Attestation failed.", null)
+        }
     }
 
     // minSdk is 29 (Android 10), so files always go through MediaStore:

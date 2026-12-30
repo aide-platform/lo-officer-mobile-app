@@ -1,6 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liaison_officer/core/di/app_dependencies.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
+import 'dart:async';
+
+import 'package:liaison_officer/core/services/device_attestation_reporter.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 import 'package:liaison_officer/core/services/lo_monitoring_events.dart';
 import 'package:liaison_officer/core/session/auth_session.dart';
@@ -208,6 +211,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     );
     await SessionStore.save(session);
     LoFirebaseMonitor.instance.logLogin(LoMonitoringEvents.loginOtp);
+    unawaited(DeviceAttestationReporter.reportIfSignedIn());
 
     emit(state.copyWith(
       status: AuthStatus.authenticated,
@@ -247,6 +251,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     );
     await SessionStore.save(session);
     LoFirebaseMonitor.instance.logLogin(LoMonitoringEvents.loginPassword);
+    unawaited(DeviceAttestationReporter.reportIfSignedIn());
     emit(state.copyWith(
       status: AuthStatus.authenticated,
       email: session.email,

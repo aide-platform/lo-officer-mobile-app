@@ -104,6 +104,15 @@ class ApiConfig {
   static const String resendOtpPath = '/api/auth/resend-otp';
   static const String verifyOtpPath = '/api/auth/verify-otp';
 
+  // ── Device attestation (CIRA / VAPT root-detection finding) ──
+  /// One-time challenge to embed in the hardware key attestation.
+  static const String deviceAttestationChallengePath =
+      '/app/device/attestation/challenge';
+
+  /// Submit the attestation chain for the issued challenge. Server runs in
+  /// monitor mode first: it records the verdict but never refuses service.
+  static const String deviceAttestationPath = '/app/device/attestation';
+
   // ── My LO portal ─────────────────────────────────────────────
   static const String myLoMePath = '/app/my-lo/me';
   static const String myLoDelegatesPath = '/app/my-lo/me/delegates';

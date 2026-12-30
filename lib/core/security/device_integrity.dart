@@ -80,6 +80,24 @@ class DeviceIntegrity {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
+  /// Hardware key attestation for the server-side device check (CIRA / VAPT
+  /// root-detection finding). Returns the attestation certificate chain
+  /// (leaf first, base64 DER) for [challenge], or null when the device cannot
+  /// produce one. Android only for now; iOS App Attest is a separate step.
+  static Future<List<String>?> attest(List<int> challenge) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final chain = await _channel.invokeMethod<List<dynamic>>(
+        'attest',
+        {'challenge': Uint8List.fromList(challenge)},
+      );
+      return chain?.map((e) => '$e').toList(growable: false);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Device attestation skipped: $e');
+      return null;
+    }
+  }
+
   static Future<DeviceIntegrityResult> check() async {
     if (!supported) return _last = const DeviceIntegrityResult();
     try {
