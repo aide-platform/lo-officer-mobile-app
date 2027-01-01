@@ -37,7 +37,7 @@ class FcmDeviceRegistrar {
         ApiConfig.devicesRegisterPath,
         data: _tokenBody(session.email, token),
       );
-      debugPrint('FcmDeviceRegistrar: token registered for ${session.email}.');
+      debugPrint('FcmDeviceRegistrar: token registered.');
     } on DioException catch (e) {
       debugPrint(
         'FcmDeviceRegistrar: register skipped '
@@ -65,7 +65,7 @@ class FcmDeviceRegistrar {
           data: _tokenBody(session.email, token),
         );
         debugPrint(
-          'FcmDeviceRegistrar: token unregistered for ${session.email}.',
+          'FcmDeviceRegistrar: token unregistered.',
         );
       } on DioException catch (e) {
         debugPrint(

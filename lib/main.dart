@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -27,6 +28,9 @@ import 'package:liaison_officer/theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Messages can hold personal data, so a release build writes none to the
+  // phone log.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
