@@ -7,9 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /** The calls from Dart: save or open a file, device check and attestation. */
 internal class AppChannels(private val activity: Activity) {
@@ -19,6 +21,7 @@ internal class AppChannels(private val activity: Activity) {
             when (call.method) {
                 "saveToDownloads" -> save(call, result)
                 "open" -> open(call, result)
+                "openPrivate" -> openPrivate(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -90,15 +93,40 @@ internal class AppChannels(private val activity: Activity) {
             result.success(false)
             return
         }
+        result.success(view(Uri.parse(uri), mime))
+    }
+
+    /**
+     * Opens a file that Dart wrote to the app's private attachments folder.
+     * The viewer app gets read access to this one file only, so no copy is
+     * left in shared storage (VAPT LO-R1-31).
+     */
+    private fun openPrivate(call: MethodCall, result: MethodChannel.Result) {
+        val name = call.argument<String>("name")
+        val mime = call.argument<String>("mime") ?: "*/*"
+        if (name.isNullOrBlank()) {
+            result.success(false)
+            return
+        }
+        val file = File(File(activity.cacheDir, "attachments"), safeFileName(name))
+        if (!file.isFile) {
+            result.success(false)
+            return
+        }
+        val authority = "${activity.packageName}.attachments"
+        result.success(view(FileProvider.getUriForFile(activity, authority, file), mime))
+    }
+
+    private fun view(uri: Uri, mime: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(uri), mime)
+            setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        try {
+        return try {
             activity.startActivity(intent)
-            result.success(true)
+            true
         } catch (e: ActivityNotFoundException) {
-            result.success(false)
+            false
         }
     }
 

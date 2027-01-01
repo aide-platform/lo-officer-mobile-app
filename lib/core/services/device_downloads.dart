@@ -39,6 +39,44 @@ class DeviceDownloads {
     return null;
   }
 
+  /// Opens a file without leaving a copy in shared storage (VAPT LO-R1-31).
+  /// It is kept in the app's private cache until the next attachment is opened
+  /// or the officer signs out. iOS shows the share sheet. False when no app on
+  /// the phone can open the file.
+  static Future<bool> openPrivately({
+    required List<int> bytes,
+    required String filename,
+    String mimeType = 'application/pdf',
+  }) async {
+    await clearPrivate();
+    final name = safeFileName(filename);
+    final dir = await (await _privateDir()).create(recursive: true);
+    final file = File('${dir.path}/$name');
+    await file.writeAsBytes(bytes, flush: true);
+    if (Platform.isAndroid) {
+      final ok = await _channel.invokeMethod<bool>('openPrivate', {
+        'name': name,
+        'mime': mimeType,
+      });
+      return ok ?? false;
+    }
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: mimeType)],
+      sharePositionOrigin: shareOrigin(),
+    );
+    return true;
+  }
+
+  /// Deletes the files that [openPrivately] kept.
+  static Future<void> clearPrivate() async {
+    final dir = await _privateDir();
+    if (await dir.exists()) await dir.delete(recursive: true);
+  }
+
+  /// The same folder as `attachment_paths.xml` and `AppChannels.kt`.
+  static Future<Directory> _privateDir() async =>
+      Directory('${(await getTemporaryDirectory()).path}/attachments');
+
   /// File names can come from the server (help desk attachments), so keep
   /// only the last path segment and drop characters that are unsafe in file
   /// names. A name with nothing usable left becomes "download".

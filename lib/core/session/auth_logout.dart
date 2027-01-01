@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liaison_officer/core/design/app_semantic_colors.dart';
+import 'package:liaison_officer/core/services/device_downloads.dart';
 import 'package:liaison_officer/core/services/fcm_device_registrar.dart';
 import 'package:liaison_officer/core/services/push_notification_service.dart';
 import 'package:liaison_officer/core/session/session_store.dart';
@@ -159,6 +160,7 @@ Future<void> performLogout(BuildContext context) async {
       await LoOfflineStore.clearOfficerData();
       // Training videos are for the signed-in officer only.
       await TrainingDownloads.instance.clearAll();
+      await DeviceDownloads.clearPrivate();
     } catch (_) {}
     authBloc.add(AuthLogoutRequested());
     // Wait until prefs clear completes (bloc handler awaits SessionStore.clear).

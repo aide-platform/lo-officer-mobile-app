@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:liaison_officer/core/design/app_semantic_colors.dart';
@@ -19,8 +17,7 @@ void showHelpdeskSnack(BuildContext context, String message) {
 }
 
 /// Downloads a stored attachment with the LO's token (the file is not public),
-/// saves it like other downloads in the app (Downloads folder on Android, the
-/// share sheet on iOS) and opens it.
+/// and opens it from the app's private storage.
 Future<void> openHelpdeskAttachment(
   BuildContext context,
   HelpdeskAttachment attachment, {
@@ -46,31 +43,25 @@ Future<void> openHelpdeskAttachment(
       ),
     ),
   );
+  var loading = true;
   try {
     final bytes = await (repository ?? HelpdeskRepository()).downloadAttachment(
       attachment.id,
     );
     if (!context.mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
-    final handle = await DeviceDownloads.save(
+    loading = false;
+    final opened = await DeviceDownloads.openPrivately(
       bytes: bytes,
       filename: attachment.fileName,
       mimeType: attachment.mimeType,
     );
-    if (handle == null || !Platform.isAndroid) return;
-    final opened = await DeviceDownloads.open(
-      handle,
-      mimeType: attachment.mimeType,
-    );
     if (!opened && context.mounted) {
-      showHelpdeskSnack(
-        context,
-        'Saved to Downloads. No app on this phone can open it.',
-      );
+      showHelpdeskSnack(context, 'No app on this phone can open this file.');
     }
   } catch (error) {
     if (!context.mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
+    if (loading) Navigator.of(context, rootNavigator: true).pop();
     showHelpdeskSnack(
       context,
       apiErrorMessage(error, fallback: 'Could not open this attachment.'),
