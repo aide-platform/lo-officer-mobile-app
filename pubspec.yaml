@@ -1,7 +1,7 @@
 name: liaison_officer
 description: "Liaison Officer mobile app for bel.com"
 publish_to: 'none'
-version: 1.0.7+8
+version: 1.0.15+16
 
 environment:
   sdk: ^3.12.2
@@ -33,6 +33,19 @@ dependencies:
   firebase_analytics: ^12.1.0
   firebase_crashlytics: ^5.1.0
   firebase_performance: ^0.11.1
+  video_player: ^2.14.1
+  chewie: ^1.13.1
+  crypto: ^3.0.8
+
+dependency_overrides:
+  # Our copy without the AES-CBC / RSA-PKCS1 classes (CIRA/VAPT CWE-649, CWE-327).
+  # See packages/flutter_secure_storage/PATCHES.md.
+  flutter_secure_storage:
+    path: packages/flutter_secure_storage
+  # Our copy without folder paths and with cleaned file names (VAPT CWE-22).
+  # See packages/file_picker/PATCHES.md.
+  file_picker:
+    path: packages/file_picker
 
 dev_dependencies:
   flutter_test:
@@ -40,6 +53,8 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
 
+# App icons now come from the client pack (lo-app-store/LO/lo_icons_multi_resolution,
+# 15 Dec 2026). Do not run flutter_launcher_icons: it would overwrite them.
 flutter_launcher_icons:
   android: true
   ios: true
@@ -53,4 +68,3 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    - assets/docs/lo-help-and-support-manual.md

@@ -1,27 +1,32 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:liaison_officer/core/design/app_asset_manager.dart';
-import 'package:liaison_officer/core/di/app_dependencies.dart';
+import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
+import 'package:liaison_officer/core/services/device_downloads.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 import 'package:liaison_officer/core/services/lo_monitoring_events.dart';
 import 'package:liaison_officer/core/services/push_notification_service.dart';
 import 'package:liaison_officer/core/session/auth_logout.dart';
-import 'package:liaison_officer/core/themes/presentation/bloc/theme_cubit.dart';
 import 'package:liaison_officer/core/widgets/app_motion.dart';
+import 'package:liaison_officer/core/widgets/app_settings_sheet.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
+import 'package:liaison_officer/core/widgets/liaison_brand_header.dart';
 import 'package:liaison_officer/core/widgets/mobile_ux_kit.dart';
-import 'package:liaison_officer/core/widgets/role_shell_drawer.dart';
+import 'package:liaison_officer/features/faq/presentation/faq_screen.dart';
+import 'package:liaison_officer/features/helpdesk/data/helpdesk_updates.dart';
+import 'package:liaison_officer/features/helpdesk/presentation/helpdesk_screen.dart';
+import 'package:liaison_officer/features/helpdesk/presentation/query_detail_screen.dart';
+import 'package:liaison_officer/features/training/presentation/training_documents_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/bloc/lo_portal_bloc.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/help_support_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_delegates_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_helplines_screen.dart';
+import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_more_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_notifications_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_profile_screen.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/screens/lo/lo_tasks_screen.dart';
-import 'package:liaison_officer/features/liaison_officer/presentation/screens/notifications_inbox_screen.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -41,18 +46,36 @@ class LoPortalShell extends StatefulWidget {
 
 class _LoPortalShellState extends State<LoPortalShell> {
   int _index = 0;
-  int _unread = 0;
+  bool _showMore = false;
+  List<int>? _handledDownload;
+  String? _lastShownError;
 
   @override
   void initState() {
     super.initState();
-    _refreshUnread();
     LoFirebaseMonitor.instance.logTab(LoMonitoringEvents.tabDelegates);
     PushNotificationService.instance.bindDeepLink(_openPushLink);
+    PushNotificationService.instance.onForegroundPush = _onForegroundPush;
+  }
+
+  void _onForegroundPush(String? link) {
+    if (!mounted) return;
+    final lower = link?.toLowerCase() ?? '';
+    if (lower.startsWith('broadcast:')) {
+      context.read<LoPortalBloc>().add(LoPortalAlertsRefreshRequested());
+    } else if (lower.startsWith('helpdesk:')) {
+      // The reply / close also added an in-app alert; refresh it, and any
+      // help desk screen that is open reloads.
+      context.read<LoPortalBloc>().add(LoPortalAlertsRefreshRequested());
+      HelpdeskUpdates.instance.notify(link!.substring('helpdesk:'.length).trim());
+    }
   }
 
   void _selectTab(int index) {
-    setState(() => _index = index);
+    setState(() {
+      _showMore = false;
+      _index = index;
+    });
     if (index == 0) {
       LoFirebaseMonitor.instance.logTab(LoMonitoringEvents.tabDelegates);
     } else if (index == 1) {
@@ -67,6 +90,9 @@ class _LoPortalShellState extends State<LoPortalShell> {
   @override
   void dispose() {
     PushNotificationService.instance.bindDeepLink(null);
+    if (PushNotificationService.instance.onForegroundPush == _onForegroundPush) {
+      PushNotificationService.instance.onForegroundPush = null;
+    }
     super.dispose();
   }
 
@@ -74,19 +100,20 @@ class _LoPortalShellState extends State<LoPortalShell> {
     if (!mounted) return;
     LoFirebaseMonitor.instance.logNotificationOpen(link);
     final lower = link.toLowerCase();
-    if (lower.contains('task')) {
+    if (lower.startsWith('broadcast:')) {
+      _selectTab(3);
+      context.read<LoPortalBloc>().add(LoPortalAlertsRefreshRequested());
+    } else if (lower.startsWith('helpdesk:')) {
+      // Help desk reply / close: open that query.
+      final id = link.substring('helpdesk:'.length).trim();
+      if (id.isNotEmpty) {
+        openHelpdeskQueryById(context, id: id, email: widget.email);
+      }
+    } else if (lower.contains('task')) {
       setState(() => _index = 1);
     } else if (lower.contains('delegate')) {
       setState(() => _index = 0);
     }
-  }
-
-  Future<void> _refreshUnread() async {
-    try {
-      final n = await AppDependencies.instance.notificationsRepository
-          .unreadCount();
-      if (mounted) setState(() => _unread = n);
-    } catch (_) {}
   }
 
   void _openProfile(BuildContext context, {required bool forceWizard}) {
@@ -106,46 +133,49 @@ class _LoPortalShellState extends State<LoPortalShell> {
     );
   }
 
-  void _openInbox(BuildContext context) {
-    Navigator.of(context)
-        .push(
-          MaterialPageRoute<void>(
-            builder: (_) => NotificationsInboxScreen(
-              onOpenDeepLink: (link) {
-                LoFirebaseMonitor.instance.logNotificationOpen(link);
-                if (link.toLowerCase().contains('task')) {
-                  setState(() => _index = 1);
-                } else if (link.toLowerCase().contains('delegate')) {
-                  setState(() => _index = 0);
-                }
-              },
-            ),
-          ),
-        )
-        .then((_) => _refreshUnread());
-  }
-
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<LoPortalBloc, LoPortalState>(
       listener: (context, state) async {
         final bloc = context.read<LoPortalBloc>();
         Object? shareError;
-        if (state.lastDownloadBytes != null &&
-            state.lastDownloadBytes!.isNotEmpty) {
+        String? savedName;
+        String? savedHandle;
+        final download = state.lastDownloadBytes;
+        final hasMessage =
+            state.infoMessage != null || state.lastDownloadBytes != null;
+        // Clear before any await: another emit during the save would run
+        // this listener again and save / share the same file twice.
+        if (hasMessage && !bloc.isClosed) bloc.add(LoPortalClearMessages());
+        if (download != null &&
+            download.isNotEmpty &&
+            !identical(download, _handledDownload)) {
+          _handledDownload = download;
           try {
-            final bytes = state.lastDownloadBytes!;
-            final name = _safeDownloadFilename(state.lastDownloadFilename);
-            final dir = await getTemporaryDirectory();
-            final file = File('${dir.path}/$name');
-            await file.writeAsBytes(bytes);
-            await Share.shareXFiles([XFile(file.path)], text: name);
+            final bytes = download;
+            final name = _safeDownloadFilename(
+              state.lastDownloadFilename,
+              forcePdf: state.lastDownloadSaveToDevice,
+            );
+            if (state.lastDownloadSaveToDevice) {
+              savedHandle = await DeviceDownloads.save(
+                bytes: bytes,
+                filename: name,
+              );
+              savedName = name;
+            } else {
+              final dir = await getTemporaryDirectory();
+              final file = File('${dir.path}/$name');
+              await file.writeAsBytes(bytes);
+              await Share.shareXFiles(
+                [XFile(file.path)],
+                text: name,
+                sharePositionOrigin: DeviceDownloads.shareOrigin(),
+              );
+            }
           } catch (e) {
             shareError = e;
           }
-        }
-        if (state.infoMessage != null || state.lastDownloadBytes != null) {
-          bloc.add(LoPortalClearMessages());
         }
         if (!context.mounted) return;
         if (shareError != null) {
@@ -153,6 +183,38 @@ class _LoPortalShellState extends State<LoPortalShell> {
             SnackBar(
               behavior: SnackBarBehavior.floating,
               content: Text(apiErrorMessage(shareError)),
+            ),
+          );
+        } else if (savedName != null && Platform.isAndroid) {
+          final handle = savedHandle;
+          final messenger = ScaffoldMessenger.of(context);
+          messenger.showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('Saved to Downloads: $savedName'),
+              action: handle == null
+                  ? null
+                  : SnackBarAction(
+                      label: 'Open',
+                      onPressed: () async {
+                        bool opened;
+                        try {
+                          opened = await DeviceDownloads.open(handle);
+                        } catch (_) {
+                          opened = false;
+                        }
+                        if (!opened) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              content: Text(
+                                'No app found to open PDF. Find it in Downloads.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
             ),
           );
         } else if (state.infoMessage != null) {
@@ -165,7 +227,9 @@ class _LoPortalShellState extends State<LoPortalShell> {
         }
         if (state.errorMessage != null &&
             state.status == LoPortalStatus.failure &&
-            state.profile?.profileComplete == true) {
+            state.profile?.profileComplete == true &&
+            state.errorMessage != _lastShownError) {
+          _lastShownError = state.errorMessage;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               behavior: SnackBarBehavior.floating,
@@ -175,7 +239,10 @@ class _LoPortalShellState extends State<LoPortalShell> {
         }
       },
       builder: (context, state) {
-        if (state.status == LoPortalStatus.loading ||
+        // Full-screen loader only on first load; a refresh keeps the current
+        // screen (and any half-filled profile form) on screen.
+        final hasData = state.profile != null || state.delegates.isNotEmpty;
+        if ((state.status == LoPortalStatus.loading && !hasData) ||
             state.status == LoPortalStatus.initial) {
           return const Scaffold(body: AppLoading(label: 'Loading portal…'));
         }
@@ -207,7 +274,7 @@ class _LoPortalShellState extends State<LoPortalShell> {
       const LoDelegatesScreen(),
       const LoTasksScreen(),
       const LoHelplinesScreen(),
-      LoNotificationsScreen(onOpenInbox: () => _openInbox(context)),
+      const LoNotificationsScreen(),
     ];
     final showCacheBanner =
         state.status == LoPortalStatus.ready &&
@@ -220,92 +287,73 @@ class _LoPortalShellState extends State<LoPortalShell> {
       duration: AppMotion.medium,
       child: AdaptiveRoleScaffold(
         title: titles[_index.clamp(0, titles.length - 1)],
-        drawer: RoleShellDrawer(
-          email: widget.email,
-          roleLabel: widget.roleLabel,
-          navItems: [
-            RoleDrawerNavItem(
-              icon: Icons.groups_outlined,
-              asset: AppAssetManager.iconDelegate,
-              selected: _index == 0,
-              label: 'Delegates',
-              onTap: () => _selectTab(0),
-            ),
-            RoleDrawerNavItem(
-              icon: Icons.task_alt_outlined,
-              asset: AppAssetManager.iconTask,
-              selected: _index == 1,
-              label: 'Tasks',
-              onTap: () => _selectTab(1),
-            ),
-            RoleDrawerNavItem(
-              icon: Icons.phone_in_talk_outlined,
-              selected: _index == 2,
-              label: 'Help Line Numbers',
-              onTap: () => _selectTab(2),
-            ),
-            RoleDrawerNavItem(
-              icon: Icons.notifications_outlined,
-              asset: AppAssetManager.iconAlert,
-              selected: _index == 3,
-              label: 'Alerts',
-              onTap: () => _selectTab(3),
-            ),
-            RoleDrawerNavItem(
-              icon: Icons.person_outline,
-              label: 'My Profile',
-              onTap: () => _openProfile(context, forceWizard: false),
-            ),
-          ],
+        header: BlocBuilder<LoPortalBloc, LoPortalState>(
+          buildWhen: (previous, next) =>
+              previous.profile != next.profile || previous.alerts != next.alerts,
+          builder: (context, portalState) {
+            final name = portalState.profile?.displayName ?? '';
+            return LiaisonBrandHeader(
+              initials: liaisonInitials(name, widget.email),
+              alertCount: portalState.alerts.length,
+              onAlerts: () => _selectTab(3),
+              onAccountTap: () => setState(() => _showMore = true),
+            );
+          },
         ),
-        actions: [
-          SizedBox(
-            width: 48,
-            height: 48,
-            child: IconButton(
-              tooltip: 'Notifications',
-              onPressed: () => _openInbox(context),
-              icon: Badge(
-                isLabelVisible: _unread > 0,
-                label: Text('$_unread'),
-                child: const Icon(
-                  Icons.notifications_outlined,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'Account',
-            icon: const Icon(
-              Icons.account_circle_outlined,
-              color: Colors.white,
-            ),
-            onSelected: (v) {
-              switch (v) {
-                case 'profile':
-                  _openProfile(context, forceWizard: false);
-                case 'help':
-                  openHelpSupport(context);
-                case 'theme':
-                  context
-                      .read<ThemeCubit>()
-                      .toggle(Theme.of(context).brightness);
-                case 'logout':
+        body: _showMore
+            ? LoMoreBody(
+                email: widget.email,
+                roleLabel: widget.roleLabel,
+                profile: state.profile,
+                onBack: () => setState(() => _showMore = false),
+                onOpenProfile: () => _openProfile(context, forceWizard: false),
+                onSettings: () => showAppSettingsSheet(context),
+                onHelp: () async {
+                  final action = await openHelpSupport(
+                    context,
+                    email: widget.email,
+                  );
+                  if (!context.mounted || action == null) return;
+                  if (action == 'alerts') {
+                    _selectTab(3);
+                  } else if (action == 'helplines') {
+                    _selectTab(2);
+                  } else if (action == 'more') {
+                    setState(() => _showMore = true);
+                  }
+                },
+                onFaq: () async {
+                  final action = await openFaqScreen(
+                    context,
+                    email: widget.email,
+                  );
+                  if (!context.mounted || action == null) return;
+                  if (action == 'alerts') {
+                    _selectTab(3);
+                  } else if (action == 'more') {
+                    setState(() => _showMore = true);
+                  }
+                },
+                onHelpdesk: () async {
+                  final action = await openHelpdeskScreen(
+                    context,
+                    email: widget.email,
+                  );
+                  if (!context.mounted || action == null) return;
+                  if (action == 'alerts') {
+                    _selectTab(3);
+                  } else if (action == 'more') {
+                    setState(() => _showMore = true);
+                  }
+                },
+                onTraining: () => openTrainingDocuments(context),
+                onLogout: () {
                   confirmLogout(context).then((ok) {
                     if (ok && context.mounted) performLogout(context);
                   });
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'profile', child: Text('My Profile')),
-              PopupMenuItem(value: 'help', child: Text('Help & Support')),
-              // PopupMenuItem(value: 'theme', child: Text('Toggle theme')),
-              PopupMenuItem(value: 'logout', child: Text('Logout')),
-            ],
-          ),
-        ],
-        body: Column(
+                },
+              )
+            : Column(
           children: [
             if (showCacheBanner)
               Material(
@@ -367,7 +415,7 @@ class _LoPortalShellState extends State<LoPortalShell> {
                       Expanded(
                         child: Text(
                           '$pending pending sync '
-                          '(tasks, movements, or issues)',
+                          '(tasks or movements)',
                           style: TextStyle(
                             fontSize: 12,
                             color: Theme.of(
@@ -377,6 +425,14 @@ class _LoPortalShellState extends State<LoPortalShell> {
                         ),
                       ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.onTertiaryContainer,
+                          textStyle: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         onPressed: () => context.read<LoPortalBloc>().add(
                           LoPortalLoadRequested(),
                         ),
@@ -393,19 +449,13 @@ class _LoPortalShellState extends State<LoPortalShell> {
         ),
         destinations: [
           NavigationDestination(
-            icon: const _NavMark(asset: AppAssetManager.iconDelegate),
-            selectedIcon: const _NavMark(
-              asset: AppAssetManager.iconDelegate,
-              selected: true,
-            ),
+            icon: const _NavMark(icon: Icons.groups_outlined),
+            selectedIcon: const _NavMark(icon: Icons.groups, selected: true),
             label: 'Delegates',
           ),
           NavigationDestination(
-            icon: const _NavMark(asset: AppAssetManager.iconTask),
-            selectedIcon: const _NavMark(
-              asset: AppAssetManager.iconTask,
-              selected: true,
-            ),
+            icon: const _NavMark(icon: Icons.task_alt_outlined),
+            selectedIcon: const _NavMark(icon: Icons.task_alt, selected: true),
             label: 'Tasks',
           ),
           NavigationDestination(
@@ -417,10 +467,14 @@ class _LoPortalShellState extends State<LoPortalShell> {
             label: 'Helplines',
           ),
           NavigationDestination(
-            icon: const _NavMark(asset: AppAssetManager.iconAlert),
-            selectedIcon: const _NavMark(
-              asset: AppAssetManager.iconAlert,
+            icon: _NavMark(
+              icon: Icons.notifications_outlined,
+              badgeCount: state.alerts.length,
+            ),
+            selectedIcon: _NavMark(
+              icon: Icons.notifications,
               selected: true,
+              badgeCount: state.alerts.length,
             ),
             label: 'Alerts',
           ),
@@ -433,11 +487,15 @@ class _LoPortalShellState extends State<LoPortalShell> {
 }
 
 class _NavMark extends StatefulWidget {
-  const _NavMark({this.asset, this.icon, this.selected = false});
+  const _NavMark({
+    required this.icon,
+    this.selected = false,
+    this.badgeCount = 0,
+  });
 
-  final String? asset;
-  final IconData? icon;
+  final IconData icon;
   final bool selected;
+  final int badgeCount;
 
   @override
   State<_NavMark> createState() => _NavMarkState();
@@ -458,28 +516,38 @@ class _NavMarkState extends State<_NavMark> {
 
   @override
   Widget build(BuildContext context) {
-    final child = widget.asset != null
-        ? SafeAssetImage(
-            assetPath: widget.asset!,
-            width: 24,
-            height: 24,
-            fit: BoxFit.contain,
-          )
-        : Icon(widget.icon);
-    return AnimatedScale(
+    final child = Icon(
+      widget.icon,
+      color: widget.selected
+          ? Theme.of(context).colorScheme.primary
+          : context.semantic.textSecondary,
+    );
+    final scaled = AnimatedScale(
       scale: _scale,
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutBack,
       child: child,
     );
+    final count = widget.badgeCount;
+    if (count <= 0) return scaled;
+    final label = count > 99 ? '99+' : '$count';
+    return Badge(
+      label: Text(label),
+      backgroundColor: const Color(0xFFE11D2E),
+      textColor: Colors.white,
+      child: scaled,
+    );
   }
 }
 
-String _safeDownloadFilename(String? raw) {
+/// [forcePdf]: the badge is always a PDF. Shared documents keep their own
+/// extension (jpg / png), otherwise the recipient cannot open them.
+String _safeDownloadFilename(String? raw, {bool forcePdf = true}) {
   final cleaned = (raw ?? 'badge.pdf')
       .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-')
       .replaceAll(RegExp(r'-{2,}'), '-')
       .replaceAll(RegExp(r'^[-.]+|[-.]+$'), '');
   if (cleaned.isEmpty) return 'badge.pdf';
+  if (!forcePdf && cleaned.contains('.')) return cleaned;
   return cleaned.toLowerCase().endsWith('.pdf') ? cleaned : '$cleaned.pdf';
 }

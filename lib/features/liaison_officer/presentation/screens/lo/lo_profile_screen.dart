@@ -5,6 +5,7 @@ import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/services/pick_services.dart';
 import 'package:liaison_officer/core/utils/lo_contact_actions.dart';
 import 'package:liaison_officer/core/utils/lo_display_format.dart';
+import 'package:liaison_officer/core/utils/plain_text_rule.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/core/widgets/mobile_ux_kit.dart';
 import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
@@ -129,9 +130,27 @@ class LoProfileScreen extends StatefulWidget {
     return null;
   }
 
+  /// The server shows only the last four digits (VAPT) and keeps the saved
+  /// number when this value comes back unchanged.
+  static bool isMaskedAadhaar(String? raw) =>
+      RegExp(r'^X{8}\d{4}$').hasMatch(raw?.trim() ?? '');
+
+  /// Error under the Year field of a prior experience, or null.
+  static String? experienceYearError(String raw, {DateTime? now}) {
+    final value = raw.trim();
+    if (value.isEmpty) return 'Year is required.';
+    if (!RegExp(r'^\d{4}$').hasMatch(value)) return 'Enter a 4-digit year.';
+    final year = int.parse(value);
+    final thisYear = (now ?? DateTime.now()).year;
+    if (year > thisYear) return 'Year cannot be later than $thisYear.';
+    if (year < 1990) return 'Year cannot be earlier than 1990.';
+    return null;
+  }
+
   static String? aadhaarError(String raw) {
     final value = raw.trim();
     if (value.isEmpty) return 'Aadhaar number is required.';
+    if (isMaskedAadhaar(value)) return null;
     final digits = value.replaceAll(' ', '');
     if (!RegExp(r'^\d{12}$').hasMatch(digits)) {
       return 'Aadhaar must be 12 digits (spaces allowed).';
@@ -230,6 +249,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   final _officialContact = TextEditingController();
   final _whatsapp = TextEditingController();
   final _aadhaar = TextEditingController();
+  String _maskedAadhaar = '';
   final _orgId = TextEditingController();
   final _trouserWaist = TextEditingController();
   final _trouserLength = TextEditingController();
@@ -262,6 +282,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   bool _languagesSeeded = false;
 
   final Map<LoUploadKind, String> _uploadNames = {};
+  int _seenUploadFailureSeq = 0;
+  DateTime? _lastSubmitAt;
+  String? _lastShownError;
   final Map<LoUploadKind, Uint8List> _uploadBytes = {};
   bool _profileSaveDialogVisible = false;
   static final _phoneInput = [
@@ -305,13 +328,18 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
     _officialContact.text = p.officialContact ?? '';
     _whatsapp.text = p.whatsappNumber ?? '';
     _aadhaar.text = p.aadhaarNumber ?? '';
+    _maskedAadhaar = LoProfileScreen.isMaskedAadhaar(p.aadhaarNumber)
+        ? p.aadhaarNumber!.trim()
+        : '';
     _orgId.text = p.orgIdNumber ?? '';
     _trouserWaist.text = _fmtInches(p.trouserWaist);
     _trouserLength.text = _fmtInches(p.trouserLength);
     _blazerChest.text = _fmtInches(p.blazerChest);
     _blazerSleeve.text = _fmtInches(p.blazerSleeve);
-    if (p.salutationName != null && _salutations.contains(p.salutationName)) {
-      _salutation = p.salutationName!;
+    // Keep a server value such as "Capt." instead of overwriting it with Mr.
+    final serverSalutation = p.salutationName?.trim() ?? '';
+    if (serverSalutation.isNotEmpty) {
+      _salutation = serverSalutation;
     }
     if (p.genderName != null && _genders.contains(p.genderName)) {
       _gender = p.genderName!;
@@ -354,11 +382,17 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   }
 
   Future<void> _pickDob() async {
+    final first = DateTime(1940);
+    final last = DateTime.now();
+    var initial = _dob ?? DateTime(1990);
+    // A server DOB outside the range would fail the picker's assertion.
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _dob ?? DateTime(1990),
-      firstDate: DateTime(1940),
-      lastDate: DateTime.now(),
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
     );
     if (picked == null) return;
     setState(() => _dob = picked);
@@ -372,6 +406,12 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
       mimeType: file.mimeType,
     )) {
       _showError('Only JPEG / JPG / PNG images are allowed.');
+      return;
+    }
+    final valid = await ImagePickService.isJpegOrPng(file.bytes);
+    if (!mounted) return;
+    if (!valid) {
+      _showError('This file is not a valid image. Please choose another one.');
       return;
     }
     // Defer API upload until final Submit (wizard / edit).
@@ -643,6 +683,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
     String? eventError;
     String? roleError;
     String? yearError;
+    String? detailsError;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -657,6 +698,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Event name *',
                     errorText: eventError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
@@ -665,6 +707,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Year *',
                     errorText: yearError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
@@ -672,12 +715,15 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Role / responsibilities *',
                     errorText: roleError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
                   controller: delegateDetails,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Delegate details (optional)',
+                    errorText: detailsError,
+                    errorMaxLines: 3,
                   ),
                 ),
               ],
@@ -692,31 +738,23 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
               onPressed: () {
                 final name = eventName.text.trim();
                 final roleText = role.text.trim();
-                final yearText = year.text.trim();
-                final parsedYear = int.tryParse(yearText);
-                final maxYear = DateTime.now().year;
                 setLocal(() {
-                  eventError = name.isEmpty ? 'Event name is required.' : null;
+                  eventError = name.isEmpty
+                      ? 'Event name is required.'
+                      : plainTextError(name, 'Event name');
                   roleError = roleText.isEmpty
                       ? 'Role / responsibilities is required.'
-                      : null;
-                  if (yearText.isEmpty) {
-                    yearError = 'Year is required.';
-                  } else if (parsedYear == null ||
-                      parsedYear < 1990 ||
-                      parsedYear > maxYear) {
-                    yearError =
-                        'Year must be a 4-digit year between 1990 and $maxYear.';
-                  } else {
-                    yearError = null;
-                  }
+                      : plainTextError(roleText, 'Role / responsibilities');
+                  yearError = LoProfileScreen.experienceYearError(year.text);
+                  detailsError = plainTextError(
+                    delegateDetails.text,
+                    'Delegate details',
+                  );
                 });
-                if (name.isEmpty ||
-                    roleText.isEmpty ||
-                    yearText.isEmpty ||
-                    parsedYear == null ||
-                    parsedYear < 1990 ||
-                    parsedYear > maxYear) {
+                if (eventError != null ||
+                    roleError != null ||
+                    yearError != null ||
+                    detailsError != null) {
                   return;
                 }
                 Navigator.pop(ctx, true);
@@ -1049,6 +1087,17 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   Widget build(BuildContext context) {
     return BlocConsumer<LoPortalBloc, LoPortalState>(
       listener: (context, state) {
+        if (state.failedUploadSeq != _seenUploadFailureSeq) {
+          _seenUploadFailureSeq = state.failedUploadSeq;
+          final kind = state.failedUploadKind;
+          // The file never reached the server: do not show it as uploaded.
+          if (kind != null) {
+            setState(() {
+              _uploadNames.remove(kind);
+              _uploadBytes.remove(kind);
+            });
+          }
+        }
         if (state.profileSaveAck &&
             !widget.readOnly &&
             !_profileSaveDialogVisible) {
@@ -1062,8 +1111,11 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
           context.read<LoPortalBloc>().add(LoPortalClearDocumentPreview());
           _showImagePreview(bytes, name);
         }
+        // Show each error once, not again on every later emit.
         if (state.status == LoPortalStatus.failure &&
-            state.errorMessage != null) {
+            state.errorMessage != null &&
+            state.errorMessage != _lastShownError) {
+          _lastShownError = state.errorMessage;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               behavior: SnackBarBehavior.floating,
@@ -1127,7 +1179,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   key: ValueKey('salutation-$_salutation'),
                   initialValue: _salutation,
                   decoration: const InputDecoration(labelText: 'Salutation'),
-                  items: _salutations
+                  // Include a stored value that is not in the default list,
+                  // otherwise the dropdown asserts on a missing value.
+                  items: {..._salutations, _salutation}
                       .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                       .toList(),
                   onChanged: (v) {
@@ -1145,8 +1199,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                 ),
                 Builder(builder: (ctx) {
                   final opts = state.genderOptions;
+                  // Unique names: a duplicate value asserts in DropdownButton.
                   final names = opts.isNotEmpty
-                      ? opts.map((o) => o.name).toList()
+                      ? opts.map((o) => o.name).toSet().toList()
                       : _genders;
                   if (opts.isNotEmpty && _genderId == null) {
                     final match = opts.where(
@@ -1160,7 +1215,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                       _gender = opts.first.name;
                     }
                   }
-                  return DropdownButtonFormField<String>(
+                  final dropdown = DropdownButtonFormField<String>(
                     key: ValueKey('gender-$_gender'),
                     initialValue: names.contains(_gender) ? _gender : null,
                     decoration: InputDecoration(
@@ -1183,6 +1238,25 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                               _genderId = picked.id;
                             });
                           },
+                  );
+                  if (opts.isNotEmpty) return dropdown;
+                  // Lookup failed or still loading: let the officer retry
+                  // instead of being stuck on "Gender is required".
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      dropdown,
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => context.read<LoPortalBloc>().add(
+                            LoPortalGenderLookupsRequested(),
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry loading options'),
+                        ),
+                      ),
+                    ],
                   );
                 }),
                 if ((p?.orgName ?? '').isNotEmpty)
@@ -1237,13 +1311,27 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                     counterText: '',
                   ),
                 ),
-                TextField(
-                  controller: _aadhaar,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: _aadhaarInput,
-                  decoration: const InputDecoration(
-                    labelText: 'Aadhaar number',
-                    hintText: '12-digit Aadhaar',
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  // The masked number cannot be edited: typing starts a new
+                  // one, and leaving the field empty keeps the saved one.
+                  onFocusChange: (focused) {
+                    if (_maskedAadhaar.isEmpty) return;
+                    if (focused && _aadhaar.text == _maskedAadhaar) {
+                      _aadhaar.clear();
+                    } else if (!focused && _aadhaar.text.trim().isEmpty) {
+                      _aadhaar.text = _maskedAadhaar;
+                    }
+                  },
+                  child: TextField(
+                    controller: _aadhaar,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: _aadhaarInput,
+                    decoration: const InputDecoration(
+                      labelText: 'Aadhaar number',
+                      hintText: '12-digit Aadhaar',
+                    ),
                   ),
                 ),
                 InputDecorator(
@@ -1319,7 +1407,10 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Pick a language',
                         ),
-                        items: state.languageOptions
+                        // Unique by name: a duplicate value asserts.
+                        items: {
+                          for (final o in state.languageOptions) o.name: o,
+                        }.values
                             .where(
                               (o) => !_draftLanguages.any(
                                 (l) => l.toLowerCase() == o.name.toLowerCase(),
@@ -1592,7 +1683,19 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                           FilledButton(
                             onPressed: state.status == LoPortalStatus.saving
                                 ? null
-                                : () => _submit(state),
+                                : () {
+                                    // A fast double tap lands before the
+                                    // bloc emits "saving".
+                                    final now = DateTime.now();
+                                    final last = _lastSubmitAt;
+                                    if (last != null &&
+                                        now.difference(last) <
+                                            const Duration(seconds: 2)) {
+                                      return;
+                                    }
+                                    _lastSubmitAt = now;
+                                    _submit(state);
+                                  },
                             child: const Text('Submit'),
                           ),
                       ],
@@ -2034,7 +2137,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   String? _maskAadhaar(String? raw) {
     final digits = (raw ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) return null;
-    if (digits.length <= 4) return digits;
+    if (digits.length <= 4 && !LoProfileScreen.isMaskedAadhaar(raw)) {
+      return digits;
+    }
     return 'XXXX XXXX ${digits.substring(digits.length - 4)}';
   }
 

@@ -47,7 +47,10 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AuthOtpResult> resendOtp({required String email}) async {
+  Future<AuthOtpResult> resendOtp({
+    required String email,
+    String? loginTicket,
+  }) async {
     return AuthOtpResult.success(
       email: email.trim().toLowerCase(),
       message: 'OTP resent. Demo OTP: $loOtp',
@@ -58,6 +61,7 @@ class MockAuthRepository implements AuthRepository {
   Future<AuthOtpResult> verifyOtp({
     required String email,
     required String otp,
+    String? loginTicket,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     final normalized = email.trim().toLowerCase();

@@ -38,6 +38,9 @@ class AuthOtpResult {
   final DateTime? expiresAt;
   final String? userId;
 
+  /// Proof of the solved CAPTCHA, sent back when resending and verifying.
+  final String? loginTicket;
+
   const AuthOtpResult.success({
     required this.email,
     this.message = 'OTP sent successfully.',
@@ -45,6 +48,7 @@ class AuthOtpResult {
     this.accessToken,
     this.expiresAt,
     this.userId,
+    this.loginTicket,
   }) : success = true;
 
   const AuthOtpResult.failure(this.message)
@@ -53,7 +57,8 @@ class AuthOtpResult {
         role = null,
         accessToken = null,
         expiresAt = null,
-        userId = null;
+        userId = null,
+        loginTicket = null;
 }
 
 class CaptchaResult {
@@ -85,11 +90,15 @@ abstract class AuthRepository {
     required String captchaAnswer,
   });
 
-  Future<AuthOtpResult> resendOtp({required String email});
+  Future<AuthOtpResult> resendOtp({
+    required String email,
+    String? loginTicket,
+  });
 
   Future<AuthOtpResult> verifyOtp({
     required String email,
     required String otp,
+    String? loginTicket,
   });
 
   /// Legacy password path kept for mock offline demos only.

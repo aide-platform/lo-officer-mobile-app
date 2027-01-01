@@ -25,10 +25,18 @@ class ApiConfig {
   ApiConfig._();
 
   /// When true, repositories use in-memory/mock implementations.
-  /// Set `--dart-define=USE_MOCK_API=false` for live CAP.
+  /// Live CAP is the default, so a build without dart-defines (e.g. an
+  /// Xcode / `flutter run` iOS build) talks to GCP. Opt in to mock data
+  /// with `--dart-define=USE_MOCK_API=true` (see `scripts/run-mock.ps1`).
   static const bool useMockApi = bool.fromEnvironment(
     'USE_MOCK_API',
-    defaultValue: true,
+    defaultValue: false,
+  );
+
+  /// Public privacy policy page (hosted by NIC), linked from sign-in and More.
+  static const String privacyPolicyUrl = String.fromEnvironment(
+    'PRIVACY_POLICY_URL',
+    defaultValue: 'https://aeroindia.gov.in/lo-application-privacy-policy',
   );
 
   /// Gateway root. Both aide-service and event-services sit under it.
@@ -54,15 +62,37 @@ class ApiConfig {
       ? _aideServiceOverride
       : '$apiGatewayUrl/aideservices';
 
-  /// event-services — not called by any current LO repo. Kept here so a
-  /// future module can route its Dio client through it without inventing a
-  /// second config class.
+  /// event-services on the same gateway as aide-service.
+  /// Override with `--dart-define=EVENT_SERVICE_URL=...` only when event
+  /// services are not under [apiGatewayUrl].
   static const String _eventServiceOverride = String.fromEnvironment(
     'EVENT_SERVICE_URL',
   );
   static String get eventServiceUrl => _eventServiceOverride.isNotEmpty
       ? _eventServiceOverride
       : '$apiGatewayUrl/eventservices';
+
+  // ── Help desk ──
+  /// Queries and query types are on aide-service (LO token). Files are sent
+  /// with the query / comment (multipart) and downloaded with the same token.
+  /// See docs/helpdesk-flow.md.
+  static const String myLoHelpdeskQueryTypesPath =
+      '/app/my-lo/me/helpdesk/query-types';
+  static String myLoHelpdeskAttachmentPath(String id) =>
+      '/app/my-lo/me/helpdesk/attachments/$id';
+  static const String myLoHelpdeskQueriesPath =
+      '/app/my-lo/me/helpdesk/queries';
+  static String myLoHelpdeskQueryPath(String id) =>
+      '/app/my-lo/me/helpdesk/queries/$id';
+  static String myLoHelpdeskCommentsPath(String id) =>
+      '/app/my-lo/me/helpdesk/queries/$id/comments';
+
+  /// Event id used by the help desk. Same id the website local/GCP env uses.
+  /// Override with `--dart-define=EVENT_ID=...`.
+  static const String eventId = String.fromEnvironment(
+    'EVENT_ID',
+    defaultValue: '6a33b3bd6d5c831733add5d5',
+  );
 
   static const Duration connectTimeout = Duration(seconds: 25);
   static const Duration receiveTimeout = Duration(seconds: 30);
@@ -73,6 +103,15 @@ class ApiConfig {
   static const String requestOtpPath = '/api/auth/request-otp';
   static const String resendOtpPath = '/api/auth/resend-otp';
   static const String verifyOtpPath = '/api/auth/verify-otp';
+
+  // ── Device attestation (CIRA / VAPT root-detection finding) ──
+  /// One-time challenge to embed in the hardware key attestation.
+  static const String deviceAttestationChallengePath =
+      '/app/device/attestation/challenge';
+
+  /// Submit the attestation chain for the issued challenge. Server runs in
+  /// monitor mode first: it records the verdict but never refuses service.
+  static const String deviceAttestationPath = '/app/device/attestation';
 
   // ── My LO portal ─────────────────────────────────────────────
   static const String myLoMePath = '/app/my-lo/me';
@@ -111,9 +150,24 @@ class ApiConfig {
   static const String myLoAadhaarFrontPath = '/app/my-lo/me/aadhaar-front';
   static const String myLoAadhaarBackPath = '/app/my-lo/me/aadhaar-back';
 
-  /// LO profile badge PDF download.
-  static String bvQuotaBadgeDownloadPath(String passId) =>
-      '/app/committee/bv-quota/badge/$passId/download';
+  /// The logged-in LO's own badge PDF. The committee route
+  /// (`/app/committee/bv-quota/badge/{passId}/download`) needs a Nodal /
+  /// Sub-Nodal role, so an LO gets 403 there.
+  static const String myLoBadgeDownloadPath = '/app/my-lo/me/badge/download';
+
+  /// Active LO training materials (videos and documents), `?type=VIDEO|DOCUMENT`.
+  static const String myLoTrainingPath = '/app/my-lo/me/training';
+
+  /// Streams one training file. Answers `Range` requests with 206, so video
+  /// downloads can resume.
+  static String myLoTrainingDownloadPath(String id) =>
+      '/app/my-lo/me/training/$id/download';
+
+  /// LO Committee push broadcasts sent to me (also shown under Alerts).
+  static const String myLoBroadcastsPath = '/app/my-lo/me/broadcasts';
+
+  /// Active FAQs for the signed-in liaison officer.
+  static const String myLoFaqsPath = '/app/my-lo/me/faqs';
 
   // ── Notifications (in-app feed) ──────────────────────────────
   static const String notificationsMinePath = '/app/notifications/mine';

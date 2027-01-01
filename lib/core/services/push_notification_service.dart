@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -31,6 +32,12 @@ class PushNotificationService {
     defaultValue: false,
   );
 
+  // White-on-transparent Aero India silhouette for the status bar, brand tint
+  // and the full-colour app logo shown on the right, like WhatsApp-style notifications.
+  static const _smallIcon = 'ic_stat_notification';
+  static const _accent = Color(0xFF0055B8);
+  static const _largeIcon = DrawableResourceAndroidBitmap('@mipmap/ic_launcher');
+
   static const _channelId = 'lo_task_reminders';
   static const _channelName = 'Task reminders';
   static const _channelDesc = 'Lead-time alerts for assigned LO tasks';
@@ -43,6 +50,10 @@ class PushNotificationService {
 
   void Function(String link)? onDeepLink;
   void Function(String token)? onToken;
+
+  /// Called with the push link (may be null) whenever a message arrives
+  /// while the app is in the foreground, so the shell can refresh data.
+  void Function(String? link)? onForegroundPush;
   String? pendingDeepLink;
   bool _fcmReady = false;
   bool _localReady = false;
@@ -66,7 +77,7 @@ class PushNotificationService {
       } catch (_) {
         tz.setLocalLocation(tz.UTC);
       }
-      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const android = AndroidInitializationSettings(_smallIcon);
       const ios = DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
@@ -205,6 +216,7 @@ class PushNotificationService {
       channelName: _pushChannelName,
       channelDesc: _pushChannelDesc,
     );
+    onForegroundPush?.call(link);
   }
 
   String? _linkOf(RemoteMessage message) {
@@ -238,6 +250,15 @@ class PushNotificationService {
     _dispatchLink(link);
   }
 
+  /// Cancels scheduled task reminders only. Delivered push notifications in
+  /// the tray stay (cancelAll would wipe them on every portal reload).
+  Future<void> cancelTaskReminders() async {
+    if (!_localReady || kIsWeb) return;
+    try {
+      await _plugin.cancelAllPendingNotifications();
+    } catch (_) {}
+  }
+
   /// Cancel prior task reminders and schedule new ones at
   /// `scheduledAt - leadMinutes`. Shows immediately if already within window.
   /// No-op on web: `flutter_local_notifications` has no `zonedSchedule` there.
@@ -246,9 +267,7 @@ class PushNotificationService {
     required int leadMinutes,
   }) async {
     if (!_localReady || kIsWeb) return;
-    try {
-      await _plugin.cancelAll();
-    } catch (_) {}
+    await cancelTaskReminders();
 
     final now = tz.TZDateTime.now(tz.local);
     var id = 1000;
@@ -303,6 +322,12 @@ class PushNotificationService {
           channelDescription: channelDesc,
           importance: Importance.high,
           priority: Priority.high,
+          icon: _smallIcon,
+          color: _accent,
+          largeIcon: _largeIcon,
+          styleInformation: BigTextStyleInformation(body),
+          // Lock screen hides the text when private content is hidden there.
+          visibility: NotificationVisibility.private,
         ),
         iOS: const DarwinNotificationDetails(),
       ),
@@ -329,6 +354,12 @@ class PushNotificationService {
           channelDescription: _channelDesc,
           importance: Importance.high,
           priority: Priority.high,
+          icon: _smallIcon,
+          color: _accent,
+          largeIcon: _largeIcon,
+          styleInformation: BigTextStyleInformation(body),
+          // Lock screen hides the text when private content is hidden there.
+          visibility: NotificationVisibility.private,
         ),
         iOS: const DarwinNotificationDetails(),
       ),

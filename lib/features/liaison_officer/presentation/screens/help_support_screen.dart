@@ -1,22 +1,35 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
+import 'package:liaison_officer/core/services/device_downloads.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 import 'package:liaison_officer/core/services/lo_monitoring_events.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
+import 'package:liaison_officer/core/widgets/liaison_brand_header.dart';
+import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
+import 'package:liaison_officer/theme/app_theme.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/bloc/lo_portal_bloc.dart';
+// ignore: unused_import (used by the hidden helpline card below)
 import 'package:liaison_officer/features/liaison_officer/presentation/widgets/helpline_numbers_card.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 /// Keeps the portal bloc available when Help is pushed above the app navigator.
 ///
 /// Pass [bloc] when the drawer will close before this push; [Navigator.pop]
 /// would otherwise remove the help route if it is pushed first.
-void openHelpSupport(BuildContext context, {LoPortalBloc? bloc}) {
+/// Pops `'alerts'` or `'more'` when those header actions are used.
+Future<String?> openHelpSupport(
+  BuildContext context, {
+  LoPortalBloc? bloc,
+  String email = '',
+}) {
   var resolved = bloc;
   if (resolved == null) {
     try {
@@ -25,32 +38,71 @@ void openHelpSupport(BuildContext context, {LoPortalBloc? bloc}) {
   }
   final portal = resolved;
   LoFirebaseMonitor.instance.logFeature(LoMonitoringEvents.featureHelp);
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
+  return Navigator.of(context).push<String>(
+    MaterialPageRoute<String>(
       builder: (_) => portal == null
-          ? const HelpSupportScreen()
+          ? HelpSupportScreen(email: email)
           : BlocProvider.value(
               value: portal,
-              child: const HelpSupportScreen(),
+              child: HelpSupportScreen(email: email),
             ),
     ),
   );
 }
 
+/// The downloadable user manual as PDF bytes.
+@visibleForTesting
+Future<Uint8List> buildHelpManualPdf() => _HelpSupportScreenState.buildManualPdf();
+
 /// Help & Support — portal-aligned LO walkthrough (mirrors CAP web guide).
 class HelpSupportScreen extends StatefulWidget {
-  const HelpSupportScreen({super.key});
+  const HelpSupportScreen({super.key, this.email = ''});
+
+  final String email;
 
   @override
   State<HelpSupportScreen> createState() => _HelpSupportScreenState();
 }
 
 class _HelpSupportScreenState extends State<HelpSupportScreen> {
-  static const _manualAsset = 'assets/docs/lo-help-and-support-manual.md';
+  static const _logoAsset = 'assets/images/aero-india-logo.png';
 
   late final Map<String, GlobalKey> _sectionKeys = {
     for (final s in _sections) s.id: GlobalKey(),
   };
+  // ignore: unused_field (used by the hidden helpline card)
+  final _helplinesKey = GlobalKey();
+  final _gettingStartedKey = GlobalKey();
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  static bool _matches(_HelpSection s, String q) {
+    final hay = [
+      s.title,
+      s.purpose,
+      s.whereToFind,
+      s.note ?? '',
+      ...s.steps,
+      for (final f in s.fields) '${f.$1} ${f.$3}',
+      for (final a in s.actions) '${a.$1} ${a.$2}',
+    ].join(' ').toLowerCase();
+    return hay.contains(q);
+  }
+
+  int _helplineCount(BuildContext context) {
+    try {
+      final state = context.read<LoPortalBloc>().state;
+      return LoHelplineDto.visible(state.helplines).length;
+    } catch (_) {
+      return 0;
+    }
+  }
 
   static const _overview = <(String, String)>[
     (
@@ -287,7 +339,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
       actions: [
         (
           'Download User Manual',
-          'Web downloads a PDF; mobile shares a markdown copy via the device share sheet.',
+          'Saves a PDF copy of this guide to your Downloads folder for offline reference.',
         ),
       ],
     ),
@@ -312,32 +364,256 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     ),
   ];
 
-  Future<void> _shareManual() async {
+  bool _downloading = false;
+
+  /// Builds the manual PDF from the same content shown on this screen
+  /// (aide-ui also generates its Help PDF client-side) and saves it to
+  /// Downloads like the e-badge.
+  Future<void> _downloadManual() async {
+    if (_downloading) return;
+    _downloading = true;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Preparing user manual…'),
+        duration: Duration(seconds: 2),
+      ),
+    );
     try {
-      final markdown = await rootBundle.loadString(_manualAsset);
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/lo-officer-user-manual.md');
-      await file.writeAsString(markdown);
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Liaison Officer user manual');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('User manual ready to share.'),
-        ),
-      );
+      final bytes = await buildManualPdf();
+      const name = 'lo-officer-user-manual.pdf';
+      if (kIsWeb) {
+        // No Downloads channel on web; share_plus downloads the bytes.
+        await Share.shareXFiles([
+          XFile.fromData(bytes, name: name, mimeType: 'application/pdf'),
+        ]);
+        return;
+      }
+      final handle = await DeviceDownloads.save(bytes: bytes, filename: name);
+      if (!mounted || !Platform.isAndroid) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: const Text('Saved to Downloads: $name'),
+            action: handle == null
+                ? null
+                : SnackBarAction(
+                    label: 'Open',
+                    onPressed: () async {
+                      bool opened;
+                      try {
+                        opened = await DeviceDownloads.open(handle);
+                      } catch (_) {
+                        opened = false;
+                      }
+                      if (!opened) {
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            content: Text(
+                              'No app found to open PDF. Find it in Downloads.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+          ),
+        );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(apiErrorMessage(e)),
-        ),
-      );
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              apiErrorMessage(e, fallback: 'Could not download the manual.'),
+            ),
+          ),
+        );
+    } finally {
+      _downloading = false;
     }
   }
+
+  @visibleForTesting
+  static Future<Uint8List> buildManualPdf() async {
+    pw.MemoryImage? logo;
+    try {
+      final data = await rootBundle.load(_logoAsset);
+      logo = pw.MemoryImage(data.buffer.asUint8List());
+    } catch (_) {}
+
+    const accent = PdfColor.fromInt(0xFF1E3A8A);
+    const muted = PdfColor.fromInt(0xFF475569);
+    final h2 = pw.TextStyle(
+      fontSize: 15,
+      fontWeight: pw.FontWeight.bold,
+      color: accent,
+    );
+    final label = pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold);
+    const body = pw.TextStyle(fontSize: 10, lineSpacing: 2);
+
+    pw.Widget table(List<String> headers, List<List<String>> rows) {
+      return pw.TableHelper.fromTextArray(
+        headers: headers.map(_pdfText).toList(),
+        data: [
+          for (final r in rows) r.map(_pdfText).toList(),
+        ],
+        headerStyle: pw.TextStyle(
+          fontSize: 9.5,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.white,
+        ),
+        headerDecoration: const pw.BoxDecoration(color: accent),
+        headerAlignment: pw.Alignment.centerLeft,
+        cellStyle: const pw.TextStyle(fontSize: 9),
+        cellPadding: const pw.EdgeInsets.all(4),
+        border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+      );
+    }
+
+    pw.Widget block(String title, pw.Widget child) => pw.Padding(
+      padding: const pw.EdgeInsets.only(top: 8),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(title, style: label),
+          pw.SizedBox(height: 3),
+          child,
+        ],
+      ),
+    );
+
+    final doc = pw.Document(
+      title: 'Liaison Officer User Manual',
+      author: 'Aero India LO Committee',
+    );
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(36),
+        footer: (ctx) => pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Text(
+            'Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8, color: muted),
+          ),
+        ),
+        build: (ctx) => [
+          pw.Row(
+            children: [
+              if (logo != null) ...[
+                pw.Image(logo, width: 48, height: 48),
+                pw.SizedBox(width: 12),
+              ],
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Help & Support',
+                      style: pw.TextStyle(
+                        fontSize: 22,
+                        fontWeight: pw.FontWeight.bold,
+                        color: accent,
+                      ),
+                    ),
+                    pw.Text(
+                      'Liaison Officer - User Manual',
+                      style: const pw.TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          pw.Divider(color: accent, thickness: 1.2),
+          pw.Text('Quick Overview', style: h2),
+          pw.SizedBox(height: 4),
+          for (final o in _overview)
+            pw.Bullet(
+              text: _pdfText('${o.$1}: ${o.$2}'),
+              style: body,
+            ),
+          pw.SizedBox(height: 10),
+          pw.Text('End-to-end workflow', style: h2),
+          pw.SizedBox(height: 4),
+          table(
+            ['Step', 'Screen'],
+            [for (final w in _workflow) [w.$1, w.$2]],
+          ),
+          for (final s in _sections) ...[
+            pw.SizedBox(height: 14),
+            pw.Text(_pdfText(s.title), style: h2),
+            block('Purpose', pw.Text(_pdfText(s.purpose), style: body)),
+            block(
+              'Where to find it',
+              pw.Text(_pdfText(s.whereToFind), style: body),
+            ),
+            if (s.steps.isNotEmpty)
+              block(
+                'Step-by-step',
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < s.steps.length; i++)
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(bottom: 2),
+                        child: pw.Text(
+                          '${i + 1}. ${_pdfText(s.steps[i])}',
+                          style: body,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (s.fields.isNotEmpty)
+              block(
+                'Fields',
+                table(
+                  ['Field', 'Required', 'Description'],
+                  [for (final f in s.fields) [f.$1, f.$2, f.$3]],
+                ),
+              ),
+            if (s.actions.isNotEmpty)
+              block(
+                'Available actions',
+                table(
+                  ['Action', 'Description'],
+                  [for (final a in s.actions) [a.$1, a.$2]],
+                ),
+              ),
+            if ((s.note ?? '').trim().isNotEmpty)
+              block('Note', pw.Text(_pdfText(s.note!), style: body)),
+          ],
+          pw.SizedBox(height: 16),
+          pw.Text(
+            'Made for LO Committee - Aero India. Content mirrors the live application.',
+            style: const pw.TextStyle(fontSize: 9, color: muted),
+          ),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  /// Built-in PDF fonts only cover Latin-1: swap arrows and dashes, drop
+  /// anything else they cannot draw.
+  static String _pdfText(String s) => s
+      .replaceAll('→', '->')
+      .replaceAll('—', '-')
+      .replaceAll('–', '-')
+      .replaceAll('‘', "'")
+      .replaceAll('’', "'")
+      .replaceAll('“', '"')
+      .replaceAll('”', '"')
+      .replaceAll('…', '...')
+      .replaceAll(RegExp(r'[^\x09\x0A\x0D\x20-\xFF]'), '');
 
   void _scrollTo(GlobalKey key) {
     final ctx = key.currentContext;
@@ -350,46 +626,582 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     );
   }
 
+  LoPortalBloc? _portalOrNull(BuildContext context) {
+    try {
+      return context.read<LoPortalBloc>();
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final portal = _portalOrNull(context);
+    final colors = context.semantic;
     return AppPageScaffold(
       title: 'Help & Support',
+      header: portal == null
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BlocBuilder<LoPortalBloc, LoPortalState>(
+                  bloc: portal,
+                  buildWhen: (previous, next) =>
+                      previous.profile != next.profile ||
+                      previous.alerts != next.alerts,
+                  builder: (context, portalState) {
+                    final name = portalState.profile?.displayName ?? '';
+                    return LiaisonBrandHeader(
+                      initials: liaisonInitials(name, widget.email),
+                      alertCount: portalState.alerts.length,
+                      onAlerts: () => Navigator.pop(context, 'alerts'),
+                      onAccountTap: () => Navigator.pop(context, 'more'),
+                    );
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(
+                          Icons.chevron_left_rounded,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Help & Support',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Download user manual',
+                        onPressed: _downloadManual,
+                        icon: Icon(
+                          Icons.download_outlined,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
       actions: [
         IconButton(
           tooltip: 'Download user manual',
-          onPressed: _shareManual,
+          onPressed: _downloadManual,
           icon: const Icon(Icons.download_outlined, color: Colors.white),
         ),
       ],
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+      body: Builder(
+        builder: (context) {
+          final colors = context.semantic;
+          final q = _query.trim().toLowerCase();
+          final searching = q.isNotEmpty;
+          final topics = searching
+              ? _sections.where((s) => _matches(s, q)).toList()
+              : _sections;
+          final helplines = _helplineCount(context);
+          // Non-lazy so quick tiles can ensureVisible() any section.
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _HelpHero(
+                  controller: _searchController,
+                  query: _query,
+                  onChanged: (v) => setState(() => _query = v),
+                  onClear: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+                if (!searching) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        if (helplines > 0)
+                          Expanded(
+                            child: _QuickTile(
+                              icon: Icons.phone_in_talk_outlined,
+                              label: 'Helplines',
+                              // Opens the Helplines tab (Help Line Numbers).
+                              onTap: () => Navigator.pop(context, 'helplines'),
+                            ),
+                          ),
+                        Expanded(
+                          child: _QuickTile(
+                            icon: Icons.download_outlined,
+                            label: 'User manual',
+                            onTap: _downloadManual,
+                          ),
+                        ),
+                        Expanded(
+                          child: _QuickTile(
+                            icon: Icons.rocket_launch_outlined,
+                            label: 'Getting started',
+                            onTap: () => _scrollTo(_gettingStartedKey),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Helpline numbers card hidden: the Helplines tile opens the
+                  // Helplines tab instead. Kept for later use.
+                  // KeyedSubtree(
+                  //   key: _helplinesKey,
+                  //   child: const HelplineNumbersSection(),
+                  // ),
+                  KeyedSubtree(
+                    key: _gettingStartedKey,
+                    child: const _SectionHeading(
+                      icon: Icons.rocket_launch_outlined,
+                      title: 'Quick Overview',
+                      subtitle:
+                          'The whole LO Committee flow, in the order you\'ll use it.',
+                    ),
+                  ),
+                  AppCard(child: _Timeline(items: _overview)),
+                  const _SectionHeading(
+                    icon: Icons.account_tree_outlined,
+                    title: 'End-to-end workflow',
+                    subtitle:
+                        'How the LO screens connect from login through follow-up.',
+                  ),
+                  AppCard(
+                    child: Column(
+                      spacing: 8,
+                      children: [
+                        for (final w in _workflow)
+                          _WorkflowChip(step: w.$1, label: w.$2),
+                      ],
+                    ),
+                  ),
+                ],
+                _SectionHeading(
+                  icon: Icons.menu_book_outlined,
+                  title: searching ? 'Search results' : 'Help topics',
+                  count: topics.length,
+                ),
+                if (topics.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: AppEmptyState(
+                      icon: Icons.search_off_rounded,
+                      message: 'No help topics match "${_query.trim()}".',
+                    ),
+                  )
+                else
+                  for (final s in topics)
+                    KeyedSubtree(
+                      key: _sectionKeys[s.id],
+                      child: _HelpSectionCard(
+                        key: ValueKey('${s.id}-$searching'),
+                        section: s,
+                        initiallyExpanded: searching,
+                      ),
+                    ),
+                if (!searching)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: _InfoNote(
+                      text:
+                          'NOTE: This app is for Liaison Officers only. '
+                          'Use Delegates · Tasks · Alerts, plus Profile, Help, and Theme from the account menu. '
+                          'Content mirrors the live Help & Support guide.',
+                      color: colors.accent,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: FilledButton.icon(
+                    onPressed: _downloadManual,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.download_rounded),
+                    label: const Text('Download user manual'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _HelpHero extends StatelessWidget {
+  const _HelpHero({
+    required this.controller,
+    required this.query,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String query;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semantic;
+    final accent = colors.accent;
+    final pill = BorderRadius.circular(28);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.18)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: 0.06),
+            accent.withValues(alpha: 0.16),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const HelplineNumbersSection(),
-          AppCard(
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(Icons.support_agent_rounded, color: accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'How can we help?',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Guides for the Liaison Officer app and portal.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 56,
+                height: 52,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      child: Icon(
+                        Icons.help_rounded,
+                        size: 44,
+                        color: accent.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Icon(
+                        Icons.chat_bubble_rounded,
+                        size: 24,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: controller,
+            onChanged: onChanged,
+            decoration: InputDecoration(
+              hintText: 'Search help topics…',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear',
+                      onPressed: onClear,
+                      icon: const Icon(Icons.clear),
+                    ),
+              filled: true,
+              fillColor: colors.surface,
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: pill,
+                borderSide: BorderSide(color: colors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: pill,
+                borderSide: BorderSide(color: colors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: pill,
+                borderSide: BorderSide(color: accent, width: 1.5),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickTile extends StatelessWidget {
+  const _QuickTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semantic;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: AppTheme.glassCardDecoration(radius: 16, isDark: isDark),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.accent.withValues(alpha: 0.1),
+                  ),
+                  child: Icon(icon, color: colors.accent),
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.count,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semantic;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.accent.withValues(alpha: 0.1),
+            ),
+            child: Icon(icon, size: 19, color: colors.accent),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Quick Overview',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (count != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.accent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'The whole LO Committee flow, in the order you\'ll use it.',
-                  style: Theme.of(context).textTheme.bodySmall,
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Timeline extends StatelessWidget {
+  const _Timeline({required this.items});
+
+  final List<(String, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semantic;
+    final accent = colors.accent;
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent,
+                        ),
+                        child: Text(
+                          items[i].$1.split(' · ').first,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                        ),
+                      ),
+                      if (i < items.length - 1)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            color: accent.withValues(alpha: 0.25),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                ..._overview.map(
-                  (t) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      bottom: i < items.length - 1 ? 14 : 0,
+                      top: 2,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          t.$1,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          items[i].$1.contains(' · ')
+                              ? items[i].$1.split(' · ').skip(1).join(' · ')
+                              : items[i].$1,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: colors.textPrimary,
+                          ),
                         ),
-                        Text(t.$2),
+                        const SizedBox(height: 2),
+                        Text(
+                          items[i].$2,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: colors.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -397,99 +1209,41 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
               ],
             ),
           ),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'End-to-end workflow',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'How the LO screens connect from login through follow-up.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                Column(
-                  children: [
-                    for (var i = 0; i < _workflow.length; i++) ...[
-                      _WorkflowChip(
-                        step: _workflow[i].$1,
-                        label: _workflow[i].$2,
-                      ),
-                      if (i < _workflow.length - 1)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Icon(
-                            Icons.arrow_downward,
-                            size: 18,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Contents',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                ..._sections.map(
-                  (s) => InkWell(
-                    onTap: () => _scrollTo(_sectionKeys[s.id]!),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Icon(s.icon, size: 18, color: Theme.of(context).colorScheme.primary),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              s.title,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right,
-                            size: 18,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ..._sections.map(
-            (s) => KeyedSubtree(
-              key: _sectionKeys[s.id],
-              child: _HelpSectionCard(section: s),
-            ),
-          ),
-          AppCard(
+      ],
+    );
+  }
+}
+
+class _InfoNote extends StatelessWidget {
+  const _InfoNote({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semantic;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(
             child: Text(
-              'NOTE: This app is for Liaison Officers only. '
-              'Use Delegates · Tasks · Alerts, plus Profile, Help, and Theme from the account menu. '
-              'Content mirrors the live Help & Support guide.',
-              style: Theme.of(context).textTheme.bodySmall,
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: colors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -506,25 +1260,26 @@ class _WorkflowChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.semantic;
+    final accent = colors.accent;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
+        color: accent.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
-        ),
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: Theme.of(context).colorScheme.primary,
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
             child: Text(
               step,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onPrimary,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
@@ -534,7 +1289,11 @@ class _WorkflowChip extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: colors.textPrimary,
+              ),
             ),
           ),
         ],
@@ -568,125 +1327,188 @@ class _HelpSection {
 }
 
 class _HelpSectionCard extends StatelessWidget {
-  const _HelpSectionCard({required this.section});
+  const _HelpSectionCard({
+    super.key,
+    required this.section,
+    this.initiallyExpanded = false,
+  });
 
   final _HelpSection section;
+  final bool initiallyExpanded;
+
+  String get _summary {
+    final p = section.purpose.trim();
+    final dot = p.indexOf('. ');
+    return dot > 0 ? p.substring(0, dot + 1) : p;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final colors = context.semantic;
+    final accent = colors.accent;
+    final muted = colors.textSecondary;
+    final body = TextStyle(
+      fontSize: 13,
+      height: 1.45,
+      color: colors.textPrimary,
+    );
     return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(section.icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  section.title,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          iconColor: colors.textPrimary,
+          collapsedIconColor: colors.textPrimary,
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          childrenPadding: const EdgeInsets.fromLTRB(2, 0, 2, 14),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: accent.withValues(alpha: 0.1),
+            ),
+            child: Icon(section.icon, size: 20, color: accent),
           ),
-          const SizedBox(height: 12),
-          _label(context, 'PURPOSE'),
-          Text(section.purpose),
-          const SizedBox(height: 10),
-          _label(context, 'WHERE TO FIND IT'),
-          Text(section.whereToFind),
-          if (section.fields.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _label(context, 'FIELDS'),
-            ...section.fields.map(
-              (f) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            f.$1,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+          title: Text(
+            section.title,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: colors.textPrimary,
+            ),
+          ),
+          subtitle: Text(
+            _summary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: muted),
+          ),
+          children: [
+            Divider(height: 1, color: colors.border),
+            const SizedBox(height: 12),
+            _label(context, 'PURPOSE'),
+            Text(section.purpose, style: body),
+            const SizedBox(height: 12),
+            _label(context, 'WHERE TO FIND IT'),
+            Text(section.whereToFind, style: body),
+            if (section.fields.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _label(context, 'FIELDS'),
+              for (final f in section.fields)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              f.$1,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: colors.textPrimary,
+                              ),
+                            ),
                           ),
-                        ),
-                        _ReqBadge(label: f.$2),
-                      ],
-                    ),
-                    Text(f.$3, style: TextStyle(color: muted, fontSize: 13)),
-                  ],
+                          const SizedBox(width: 8),
+                          _ReqBadge(label: f.$2),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(f.$3, style: TextStyle(color: muted, fontSize: 13)),
+                    ],
+                  ),
                 ),
-              ),
-            ),
-          ],
-          if (section.actions.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _label(context, 'AVAILABLE ACTIONS'),
-            ...section.actions.map(
-              (a) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      a.$1,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(a.$2, style: TextStyle(color: muted, fontSize: 13)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          if (section.steps.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _label(context, 'STEP-BY-STEP'),
-            ...section.steps.asMap().entries.map(
-              (e) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CircleAvatar(
-                      radius: 10,
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      child: Text(
-                        '${e.key + 1}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
+            ],
+            if (section.actions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _label(context, 'AVAILABLE ACTIONS'),
+              for (final a in section.actions)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.touch_app_outlined,
+                          size: 16,
+                          color: accent,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(e.value)),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              a.$1,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              a.$2,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+            ],
+            if (section.steps.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _label(context, 'STEP-BY-STEP'),
+              for (var i = 0; i < section.steps.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 22,
+                        height: 22,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent,
+                        ),
+                        child: Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(section.steps[i], style: body)),
+                    ],
+                  ),
+                ),
+            ],
+            if ((section.note ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _InfoNote(text: section.note!, color: AppTheme.saffron),
+            ],
           ],
-          if ((section.note ?? '').isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF8E1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFFE082)),
-              ),
-              child: Text(
-                section.note!,
-                style: const TextStyle(color: Color(0xFF5D4037), fontSize: 13),
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -700,7 +1522,7 @@ class _HelpSectionCard extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.6,
-          color: Theme.of(context).colorScheme.primary,
+          color: context.semantic.accent,
         ),
       ),
     );
@@ -715,7 +1537,9 @@ class _ReqBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final required = label.toLowerCase().contains('required');
-    final color = required ? const Color(0xFFC62828) : Theme.of(context).colorScheme.primary;
+    final color = required
+        ? const Color(0xFFC62828)
+        : Theme.of(context).colorScheme.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(

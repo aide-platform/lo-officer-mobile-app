@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
+import 'package:liaison_officer/core/widgets/bottom_inset_tint.dart';
 import 'package:liaison_officer/theme/app_theme.dart';
 
 /// Canonical status colors for Pending / In Progress / Completed / Rejected
@@ -555,6 +556,7 @@ class AdaptiveRoleScaffold extends StatelessWidget {
     this.floatingActionButton,
     this.secondaryBody,
     this.drawer,
+    this.header,
   });
 
   final String title;
@@ -567,21 +569,40 @@ class AdaptiveRoleScaffold extends StatelessWidget {
   final Widget? secondaryBody;
   final Widget? drawer;
 
+  /// Shell brand bar. When set, the gradient title header is not shown.
+  final Widget? header;
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= Breakpoints.phone;
     if (!wide) {
+      final barColor =
+          NavigationBarTheme.of(context).backgroundColor ??
+          Theme.of(context).colorScheme.surfaceContainer;
+      final ios = Theme.of(context).platform == TargetPlatform.iOS;
+      Widget bar = NavigationBar(
+        // iOS: the home indicator area follows below, so a shorter bar
+        // with room above the icons instead of the Material 80 pt bar.
+        height: ios ? 60 : null,
+        selectedIndex: selectedIndex,
+        onDestinationSelected: onDestinationSelected,
+        destinations: destinations,
+      );
+      if (ios) {
+        bar = ColoredBox(
+          color: barColor,
+          child: Padding(padding: const EdgeInsets.only(top: 8), child: bar),
+        );
+      }
       return AppPageScaffold(
         title: title,
         actions: actions,
         floatingActionButton: floatingActionButton,
         drawer: drawer,
+        header: header,
         body: body,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: selectedIndex,
-          onDestinationSelected: onDestinationSelected,
-          destinations: destinations,
-        ),
+        // iOS: the strip below the home indicator takes the bar colour.
+        bottomNavigationBar: BottomInsetTint(color: barColor, child: bar),
       );
     }
 
@@ -620,19 +641,22 @@ class AdaptiveRoleScaffold extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.sm,
-                        AppSpacing.sm,
-                        AppSpacing.sm,
-                        0,
+                    if (header != null)
+                      header!
+                    else
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.sm,
+                          AppSpacing.sm,
+                          AppSpacing.sm,
+                          0,
+                        ),
+                        child: GradientHeader(
+                          title: title,
+                          actions: actions,
+                          showMenu: drawer != null,
+                        ),
                       ),
-                      child: GradientHeader(
-                        title: title,
-                        actions: actions,
-                        showMenu: drawer != null,
-                      ),
-                    ),
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

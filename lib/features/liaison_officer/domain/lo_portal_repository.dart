@@ -59,6 +59,7 @@ abstract class LoPortalRepository {
 
   Future<List<LoIssueReport>> listReportedIssues();
 
+  /// Badge PDF of the logged-in LO via `GET /app/my-lo/me/badge/download`.
   Future<List<int>> downloadBadge(String passId);
 
   /// Bytes for an uploaded file via `GET /app/files/{fileId}`.
@@ -66,4 +67,10 @@ abstract class LoPortalRepository {
 
   /// Active helplines from `GET /app/lo-help-lines/active`. Empty when none or 404.
   Future<List<LoHelplineDto>> getHelplines();
+
+  /// LO Committee broadcasts from `GET /app/my-lo/me/broadcasts`. Empty on 404.
+  Future<List<LoBroadcastDto>> getMyBroadcasts();
+
+  /// Active FAQs from `GET /app/my-lo/me/faqs`, already sorted. Empty on 404.
+  Future<List<LoFaqDto>> getMyFaqs();
 }

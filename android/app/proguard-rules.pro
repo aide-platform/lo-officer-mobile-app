@@ -36,3 +36,24 @@
 -dontwarn com.google.android.play.core.tasks.OnFailureListener
 -dontwarn com.google.android.play.core.tasks.OnSuccessListener
 -dontwarn com.google.android.play.core.tasks.Task
+
+# --- Code obfuscation hardening (CIRA audit) ---
+# Move every renamed class into one flat unnamed package and allow R8 to
+# change member visibility, so the decompiled app shows no package layout.
+-repackageclasses ''
+-allowaccessmodification
+# Strip Android log calls from release builds.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+    public static int e(...);
+    public static int println(...);
+}
+
+# Video streaming modules left out in build.gradle.kts; the app plays local files only.
+-dontwarn androidx.media3.exoplayer.hls.**
+-dontwarn androidx.media3.exoplayer.rtsp.**
+-dontwarn androidx.media3.exoplayer.dash.**
+-dontwarn androidx.media3.exoplayer.smoothstreaming.**

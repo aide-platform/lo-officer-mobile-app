@@ -55,7 +55,7 @@ app.*.map.json
 /android/key.properties
 .cursor/
 
-# Accidental npm tooling (Flutter project ù not used)
+# Accidental npm tooling (Flutter project ‚Äî not used)
 node_modules/
 
 # Temp OpenAPI / scrape artifacts

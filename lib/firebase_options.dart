@@ -58,7 +58,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCJW-9SN2hO48pPPFrddA3k3PK7O1j8Lkk',
-    appId: '1:263179461865:android:977f605ce41de87a987c78',
+    appId: '1:263179461865:android:59cef99b0abd83a4987c78',
     messagingSenderId: '263179461865',
     projectId: 'aero-lo-app',
     storageBucket: 'aero-lo-app.firebasestorage.app',
@@ -66,10 +66,10 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyC90EN33qC9fnNRdXSPypj6ANd70qFvyQI',
-    appId: '1:263179461865:ios:c2e10f641427ad33987c78',
+    appId: '1:263179461865:ios:39a16ac00ba6b2a0987c78',
     messagingSenderId: '263179461865',
     projectId: 'aero-lo-app',
     storageBucket: 'aero-lo-app.firebasestorage.app',
-    iosBundleId: 'com.bel.liaisonOfficer',
+    iosBundleId: 'in.co.bel.aeroindia.lo',
   );
 }

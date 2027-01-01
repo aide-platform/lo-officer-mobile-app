@@ -1,6 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liaison_officer/core/di/app_dependencies.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
+import 'dart:async';
+
+import 'package:liaison_officer/core/services/device_attestation_reporter.dart';
 import 'package:liaison_officer/core/services/lo_firebase_monitor.dart';
 import 'package:liaison_officer/core/services/lo_monitoring_events.dart';
 import 'package:liaison_officer/core/session/auth_session.dart';
@@ -17,16 +20,37 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     AuthSession? restoredSession,
   })  : _repository = repository ?? AppDependencies.instance.authRepository,
         super(_initialState(restoredSession)) {
-    on<AuthCaptchaRequested>(_onCaptchaRequested);
-    on<AuthOtpRequested>(_onOtpRequested);
-    on<AuthOtpResendRequested>(_onOtpResend);
-    on<AuthOtpVerified>(_onOtpVerified);
+    on<AuthCaptchaRequested>(_guarded(_onCaptchaRequested));
+    on<AuthOtpRequested>(_guarded(_onOtpRequested));
+    on<AuthOtpResendRequested>(_guarded(_onOtpResend));
+    on<AuthOtpVerified>(_guarded(_onOtpVerified));
     on<AuthLogoutRequested>(_onLogoutRequested);
-    on<AuthSessionRestored>(_onSessionRestored);
-    on<AuthLoginRequested>(_onLoginRequested);
+    on<AuthSessionRestored>(_guarded(_onSessionRestored));
+    on<AuthLoginRequested>(_guarded(_onLoginRequested));
   }
 
   final AuthRepository _repository;
+
+  /// Any unexpected error (parse failure, storage error) ends in a failure
+  /// state instead of leaving the login screen stuck on its spinner.
+  EventHandler<E, AuthBlocState> _guarded<E extends AuthEvent>(
+    Future<void> Function(E event, Emitter<AuthBlocState> emit) handler,
+  ) {
+    return (event, emit) async {
+      try {
+        await handler(event, emit);
+      } catch (e) {
+        if (emit.isDone) return;
+        emit(state.copyWith(
+          status: AuthStatus.failure,
+          errorMessage: apiErrorMessage(
+            e,
+            fallback: 'Something went wrong. Please try again.',
+          ),
+        ));
+      }
+    };
+  }
 
   static final RegExp _emailPattern = RegExp(
     r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$',
@@ -47,6 +71,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       expiresAt: session.expiresAt,
     );
   }
+
+  /// From the last solved CAPTCHA; the server needs it to resend and verify.
+  String? _loginTicket;
 
   Future<void> _onCaptchaRequested(
     AuthCaptchaRequested event,
@@ -125,6 +152,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       return;
     }
 
+    _loginTicket = result.loginTicket;
     emit(state.copyWith(
       status: AuthStatus.otpSent,
       email: result.email ?? email,
@@ -137,7 +165,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     Emitter<AuthBlocState> emit,
   ) async {
     emit(state.copyWith(status: AuthStatus.loading, clearError: true));
-    final result = await _repository.resendOtp(email: event.email);
+    final result = await _repository.resendOtp(
+      email: event.email,
+      loginTicket: _loginTicket,
+    );
     emit(state.copyWith(
       status: result.success ? AuthStatus.otpSent : AuthStatus.failure,
       email: event.email,
@@ -166,7 +197,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       clearError: true,
     ));
 
-    final otpResult = await _repository.verifyOtp(email: email, otp: otp);
+    final otpResult = await _repository.verifyOtp(
+      email: email,
+      otp: otp,
+      loginTicket: _loginTicket,
+    );
     if (!otpResult.success ||
         otpResult.accessToken == null ||
         otpResult.accessToken!.isEmpty) {
@@ -187,6 +222,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     );
     await SessionStore.save(session);
     LoFirebaseMonitor.instance.logLogin(LoMonitoringEvents.loginOtp);
+    unawaited(DeviceAttestationReporter.reportIfSignedIn());
 
     emit(state.copyWith(
       status: AuthStatus.authenticated,
@@ -226,6 +262,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     );
     await SessionStore.save(session);
     LoFirebaseMonitor.instance.logLogin(LoMonitoringEvents.loginPassword);
+    unawaited(DeviceAttestationReporter.reportIfSignedIn());
     emit(state.copyWith(
       status: AuthStatus.authenticated,
       email: session.email,
@@ -241,8 +278,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     AuthLogoutRequested event,
     Emitter<AuthBlocState> emit,
   ) async {
-    await SessionStore.clear();
-    LoFirebaseMonitor.instance.logFeature(LoMonitoringEvents.featureLogout);
+    try {
+      await SessionStore.clear();
+      LoFirebaseMonitor.instance.logFeature(LoMonitoringEvents.featureLogout);
+    } catch (_) {
+      // Sign out regardless; a stale stored session fails isValid later.
+    }
     emit(const AuthBlocState(status: AuthStatus.unauthenticated));
   }
 

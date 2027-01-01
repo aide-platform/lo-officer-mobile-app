@@ -1,10 +1,12 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:liaison_officer/core/session/auth_session.dart';
 import 'package:liaison_officer/core/session/jwt_expiry.dart';
+import 'package:liaison_officer/core/storage/secure_cache.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persists auth session with JWT tokens in encrypted storage.
-/// Email / role stay in SharedPreferences for lightweight display.
+/// Persists the auth session in encrypted storage. Email and role go through
+/// [SecureCache] (CIRA audit 2.5: they were readable in SharedPreferences),
+/// which also drops them after an iOS reinstall, so no old session returns.
 class SessionStore {
   SessionStore._();
 
@@ -23,7 +25,9 @@ class SessionStore {
 
   static Future<AuthSession?> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final email = prefs.getString(_emailKey);
+    final email = await SecureCache.read(_emailKey);
+    // Read the role even without a session: it moves an old plain copy.
+    final role = await SecureCache.read(_roleKey);
     if (email == null || email.trim().isEmpty) {
       current = null;
       return null;
@@ -66,7 +70,7 @@ class SessionStore {
 
     final session = AuthSession(
       email: email,
-      role: prefs.getString(_roleKey) ?? 'Liaison Officer',
+      role: role ?? 'Liaison Officer',
       accessToken: accessToken,
       refreshToken: refreshToken,
       expiresAt: expiresAt,
@@ -83,8 +87,8 @@ class SessionStore {
 
   static Future<void> save(AuthSession session) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_emailKey, session.email);
-    await prefs.setString(_roleKey, session.role);
+    await SecureCache.write(_emailKey, session.email);
+    await SecureCache.write(_roleKey, session.role);
 
     if (session.accessToken != null) {
       await _secure.write(key: _accessTokenKey, value: session.accessToken!);
@@ -115,8 +119,8 @@ class SessionStore {
 
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_emailKey);
-    await prefs.remove(_roleKey);
+    await SecureCache.delete(_emailKey);
+    await SecureCache.delete(_roleKey);
     await prefs.remove(_accessTokenKey);
     await prefs.remove(_refreshTokenKey);
     await prefs.remove(_expiresAtKey);

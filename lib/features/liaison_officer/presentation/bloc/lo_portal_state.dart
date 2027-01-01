@@ -26,9 +26,18 @@ class LoPortalState {
   final String? infoMessage;
   final List<int>? lastDownloadBytes;
   final String? lastDownloadFilename;
+
+  /// True: save [lastDownloadBytes] into the phone's Downloads folder (badge).
+  /// False: open the share sheet (documents).
+  final bool lastDownloadSaveToDevice;
   final bool profileSaveAck;
   final List<int>? documentPreviewBytes;
   final String? documentPreviewName;
+
+  /// Kind of the last failed document upload; [failedUploadSeq] changes on
+  /// every failure so the profile screen can drop its "uploaded" mark.
+  final LoUploadKind? failedUploadKind;
+  final int failedUploadSeq;
 
   const LoPortalState({
     this.status = LoPortalStatus.initial,
@@ -53,9 +62,12 @@ class LoPortalState {
     this.infoMessage,
     this.lastDownloadBytes,
     this.lastDownloadFilename,
+    this.lastDownloadSaveToDevice = false,
     this.profileSaveAck = false,
     this.documentPreviewBytes,
     this.documentPreviewName,
+    this.failedUploadKind,
+    this.failedUploadSeq = 0,
   });
 
   LoPortalState copyWith({
@@ -81,9 +93,12 @@ class LoPortalState {
     String? infoMessage,
     List<int>? lastDownloadBytes,
     String? lastDownloadFilename,
+    bool? lastDownloadSaveToDevice,
     bool? profileSaveAck,
     List<int>? documentPreviewBytes,
     String? documentPreviewName,
+    LoUploadKind? failedUploadKind,
+    int? failedUploadSeq,
     bool clearError = false,
     bool clearInfo = false,
     bool clearDownload = false,
@@ -122,6 +137,9 @@ class LoPortalState {
       lastDownloadFilename: clearDownload
           ? null
           : (lastDownloadFilename ?? this.lastDownloadFilename),
+      lastDownloadSaveToDevice: clearDownload
+          ? false
+          : (lastDownloadSaveToDevice ?? this.lastDownloadSaveToDevice),
       profileSaveAck: clearProfileSaveAck
           ? false
           : (profileSaveAck ?? this.profileSaveAck),
@@ -131,6 +149,8 @@ class LoPortalState {
       documentPreviewName: clearDocumentPreview
           ? null
           : (documentPreviewName ?? this.documentPreviewName),
+      failedUploadKind: failedUploadKind ?? this.failedUploadKind,
+      failedUploadSeq: failedUploadSeq ?? this.failedUploadSeq,
     );
   }
 }

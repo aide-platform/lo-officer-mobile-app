@@ -164,6 +164,59 @@ class LiaisonOfficerDto {
     );
   }
 
+  /// Every field, under the same keys [LiaisonOfficerDto.fromJson] reads, so
+  /// a cached profile round-trips without losing data (documents included).
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'personId': personId,
+    'orgId': orgId,
+    'orgName': orgName,
+    'orgTypeName': orgTypeName,
+    'salutationName': salutationName,
+    'firstName': firstName,
+    'lastName': lastName,
+    'fullName': fullName,
+    'rank': rank,
+    'designation': designation,
+    'officialEmail': officialEmail,
+    'personalEmail': personalEmail,
+    'officialContact': officialContact,
+    'personalContact': personalContact,
+    'whatsappNumber': whatsappNumber,
+    'profileStatus': profileStatus,
+    'profileComplete': profileComplete,
+    'isActive': isActive,
+    'genderName': genderName,
+    'genderId': genderId,
+    'dateOfBirth': dateOfBirth,
+    'orgIdNumber': orgIdNumber,
+    'aadhaarNumber': aadhaarNumber,
+    'hasPrevLoExp': hasPrevLoExp,
+    'trouserWaist': trouserWaist,
+    'trouserLength': trouserLength,
+    'blazerChest': blazerChest,
+    'blazerSleeve': blazerSleeve,
+    'yearsOfExperience': yearsOfExperience,
+    'currentPassId': currentPassId,
+    'currentPassNumber': currentPassNumber,
+    'currentBadgeCatName': currentBadgeCatName,
+    'currentBadgeCatId': currentBadgeCatId,
+    'languages': languages,
+    'availabilityStatus': availabilityStatus,
+    'photoFileId': photoFileId,
+    'photoFileName': photoFileName,
+    'signatureFileId': signatureFileId,
+    'signatureFileName': signatureFileName,
+    'aadhaarFrontId': aadhaarFrontId,
+    'aadhaarFrontFileName': aadhaarFrontFileName,
+    'aadhaarBackId': aadhaarBackId,
+    'aadhaarBackFileName': aadhaarBackFileName,
+    'orgBadgeFrontId': orgBadgeFrontId,
+    'orgBadgeFrontFileName': orgBadgeFrontFileName,
+    'orgBadgeBackId': orgBadgeBackId,
+    'orgBadgeBackFileName': orgBadgeBackFileName,
+  };
+
   static List<String> _languageNames(dynamic raw) {
     if (raw is! List) return const [];
     return raw
@@ -273,6 +326,11 @@ class MyLoAssignmentDto {
   final List<String> decorations;
   final List<MyLoFamilyDto> family;
 
+  /// Accommodation, same fields as aide-ui's LO Assignments screen.
+  final bool? countryAccommodationRequired;
+  final bool? accommodationArranged;
+  final bool? accommodationConsidered;
+
   const MyLoAssignmentDto({
     this.assignmentId,
     this.delegateType,
@@ -302,7 +360,17 @@ class MyLoAssignmentDto {
     this.passportNationality,
     this.decorations = const [],
     this.family = const [],
+    this.countryAccommodationRequired,
+    this.accommodationArranged,
+    this.accommodationConsidered,
   });
+
+  /// Same three states as aide-ui: Not Considered / Allotted / Considered.
+  String get accommodationStatus {
+    if (accommodationConsidered == false) return 'Not Considered';
+    if (accommodationArranged == true) return 'Allotted';
+    return 'Considered';
+  }
 
   factory MyLoAssignmentDto.fromJson(Map<String, dynamic> json) {
     final familyRaw = json['family'];
@@ -359,7 +427,22 @@ class MyLoAssignmentDto {
                 )
                 .toList()
           : const [],
+      countryAccommodationRequired: _boolOrNull(
+        json['countryAccommodationRequired'],
+      ),
+      accommodationArranged: _boolOrNull(json['accommodationArranged']),
+      accommodationConsidered: _boolOrNull(json['accommodationConsidered']),
     );
+  }
+
+  static bool? _boolOrNull(Object? v) {
+    if (v is bool) return v;
+    if (v is String) {
+      final s = v.trim().toLowerCase();
+      if (s == 'true') return true;
+      if (s == 'false') return false;
+    }
+    return null;
   }
 }
 
@@ -370,7 +453,13 @@ class LoTaskDto {
   final String? loAssignId;
   final String? delegatePersonId;
   final String? delegateName;
+
+  /// `DELEGATE` (tied to [loAssignId]) or `LO` (officer's own task, e.g. LO kit).
+  final String? taskScope;
   final String? taskSource;
+
+  /// Display order of standard tasks (client list 1–14); null for others.
+  final int? sortOrder;
   final String? activityId;
   final String? taskTitle;
   final String? taskDescription;
@@ -388,7 +477,9 @@ class LoTaskDto {
     this.loAssignId,
     this.delegatePersonId,
     this.delegateName,
+    this.taskScope,
     this.taskSource,
+    this.sortOrder,
     this.activityId,
     this.taskTitle,
     this.taskDescription,
@@ -407,7 +498,9 @@ class LoTaskDto {
     loAssignId: json['loAssignId']?.toString(),
     delegatePersonId: json['delegatePersonId']?.toString(),
     delegateName: json['delegateName']?.toString(),
+    taskScope: json['taskScope']?.toString(),
     taskSource: json['taskSource']?.toString(),
+    sortOrder: (json['sortOrder'] as num?)?.toInt(),
     activityId: json['activityId']?.toString(),
     taskTitle: json['taskTitle']?.toString(),
     taskDescription: json['taskDescription']?.toString(),
@@ -613,6 +706,66 @@ class LoHelplineContactDto {
 }
 
 /// Help-line label from `GET /app/lo-help-lines/active`.
+/// LO Committee push broadcast addressed to the signed-in officer.
+class LoBroadcastDto {
+  final String id;
+  final String title;
+  final String body;
+  final String? createdAt;
+
+  const LoBroadcastDto({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.createdAt,
+  });
+
+  factory LoBroadcastDto.fromJson(Map<String, dynamic> json) => LoBroadcastDto(
+    id: json['id']?.toString() ?? '',
+    title: json['title']?.toString() ?? '',
+    body: json['body']?.toString() ?? '',
+    createdAt: json['createdAt']?.toString(),
+  );
+}
+
+/// Active FAQ from `GET /app/my-lo/me/faqs`. [category] is omitted when null.
+class LoFaqDto {
+  final String id;
+  final String question;
+  final String answer;
+  final String? category;
+  final int sortOrder;
+  final bool isActive;
+  final String? updatedAt;
+
+  const LoFaqDto({
+    required this.id,
+    required this.question,
+    required this.answer,
+    this.category,
+    this.sortOrder = 0,
+    this.isActive = true,
+    this.updatedAt,
+  });
+
+  factory LoFaqDto.fromJson(Map<String, dynamic> json) {
+    final activeRaw = json['isActive'];
+    final isActive = activeRaw is bool
+        ? activeRaw
+        : activeRaw == null || activeRaw.toString().toLowerCase() != 'false';
+    final category = json['category']?.toString().trim();
+    return LoFaqDto(
+      id: json['id']?.toString() ?? '',
+      question: json['question']?.toString() ?? '',
+      answer: json['answer']?.toString() ?? '',
+      category: category == null || category.isEmpty ? null : category,
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
+      isActive: isActive,
+      updatedAt: json['updatedAt']?.toString(),
+    );
+  }
+}
+
 class LoHelplineDto {
   final String id;
   final String label;

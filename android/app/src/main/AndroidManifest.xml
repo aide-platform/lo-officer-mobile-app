@@ -1,16 +1,51 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Required for CAP API / CAPTCHA / OTP on real devices (release builds). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+
+    <!-- Not needed, so removed also when a library asks for them (VAPT): reminders use inexact
+         alarms, and the app has no advertising or install tracking. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"/>
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove"/>
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove"/>
+    <uses-permission android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE" tools:node="remove"/>
 
     <application
         android:label="Aero India LO"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Session statistics off: their upload queue keeps the Firebase token in a plain database (CIRA audit 2.7). Crash reports are not affected. -->
+        <meta-data
+            android:name="firebase_sessions_enabled"
+            android:value="false"/>
+        <!-- Firebase Analytics must not read the advertising ID (VAPT). -->
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false"/>
+        <!-- Developer tool hook for app start profiles, not needed by users (VAPT: exported receiver). -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove"/>
+        <!-- Firebase tokens encrypted at rest (CIRA audit 2.7): our registrar replaces the SDK's own, see EncryptedInstallationsRegistrar. -->
+        <service
+            android:name="com.google.firebase.components.ComponentDiscoveryService"
+            android:exported="false">
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.installations.FirebaseInstallationsRegistrar"
+                tools:node="remove"/>
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.installations.EncryptedInstallationsRegistrar"
+                android:value="com.google.firebase.components.ComponentRegistrar"/>
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -38,6 +73,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Used for FCM pushes shown by the system while the app is in background. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="lo_push" />
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
@@ -79,5 +124,17 @@
             <data android:scheme="mailto"/>
         </intent>
         <package android:name="com.whatsapp"/>
+        <!-- Root / hooking manager apps checked by DeviceIntegrity (VAPT HIGH-05). -->
+        <package android:name="com.topjohnwu.magisk"/>
+        <package android:name="io.github.huskydg.magisk"/>
+        <package android:name="io.github.vvb2060.magisk"/>
+        <package android:name="eu.chainfire.supersu"/>
+        <package android:name="com.noshufou.android.su"/>
+        <package android:name="com.koushikdutta.superuser"/>
+        <package android:name="com.thirdparty.superuser"/>
+        <package android:name="com.yellowes.su"/>
+        <package android:name="me.weishu.kernelsu"/>
+        <package android:name="de.robv.android.xposed.installer"/>
+        <package android:name="org.lsposed.manager"/>
     </queries>
 </manifest>
