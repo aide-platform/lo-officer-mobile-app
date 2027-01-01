@@ -18,19 +18,8 @@ import java.security.MessageDigest
  */
 object DeviceIntegrity {
 
-    private val suPaths = listOf(
-        "/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/su",
-        "/system/bin/.ext/su", "/system/usr/we-need-root/su", "/system/app/Superuser.apk",
-        "/data/local/su", "/data/local/bin/su", "/data/local/xbin/su", "/su/bin/su",
-        "/system/sbin/su", "/vendor/bin/su", "/cache/su", "/dev/su",
-    )
-
-    private val rootPackages = listOf(
-        "com.topjohnwu.magisk", "io.github.huskydg.magisk", "io.github.vvb2060.magisk",
-        "eu.chainfire.supersu", "com.noshufou.android.su", "com.koushikdutta.superuser",
-        "com.thirdparty.superuser", "com.yellowes.su", "me.weishu.kernelsu",
-        "de.robv.android.xposed.installer", "org.lsposed.manager",
-    )
+    private val suPaths = Hidden.SU_PATHS.reveal().split("|")
+    private val rootPackages = Hidden.ROOT_PACKAGES.reveal().split("|")
 
     /**
      * True when a release build must stop: rooted, hooked, re-signed, or
@@ -49,8 +38,8 @@ object DeviceIntegrity {
         val reasons = mutableListOf<String>()
 
         val rooted = rootReasons(context).also { reasons += it }.isNotEmpty()
-        val emulator = isEmulator().also { if (it) reasons += "emulator" }
-        val debugger = Debug.isDebuggerConnected().also { if (it) reasons += "debugger attached" }
+        val emulator = isEmulator().also { if (it) reasons += why("emulator") }
+        val debugger = Debug.isDebuggerConnected().also { if (it) reasons += why("debugger attached") }
         val hooked = hookReasons().also { reasons += it }.isNotEmpty()
         val debuggable =
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -59,14 +48,14 @@ object DeviceIntegrity {
         // has been tampered with.
         val debugBuild = BuildConfig.DEBUG
         val manifestTampered = debuggable && !debugBuild
-        if (manifestTampered) reasons += "debuggable flag added to release build"
+        if (manifestTampered) reasons += why("debuggable flag added to release build")
         // A release build always has the expected certificate built in, so
         // "not configured" there means the APK was patched: fail closed.
         val signature = when {
             manifestTampered -> false
             else -> signatureMatches(context) ?: if (debugBuild) null else false
         }
-        if (signature == false) reasons += "signature mismatch (repackaged app)"
+        if (signature == false) reasons += why("signature mismatch (repackaged app)")
 
         return mapOf(
             "rooted" to rooted,
@@ -75,14 +64,18 @@ object DeviceIntegrity {
             "hooked" to hooked,
             "debuggable" to debugBuild,
             "signatureValid" to signature,
-            "reasons" to reasons,
+            // Only debug builds show these; R8 drops the texts from a release build.
+            "reasons" to if (BuildConfig.DEBUG) reasons else emptyList<String>(),
         )
     }
 
+    /** The reason in words, in debug builds only, so a release APK does not name its checks. */
+    private fun why(text: String): String = if (BuildConfig.DEBUG) text else "x"
+
     private fun rootReasons(context: Context): List<String> {
         val out = mutableListOf<String>()
-        if (suPaths.any { File(it).exists() }) out += "su binary"
-        if (Build.TAGS?.contains("test-keys") == true) out += "test-keys build"
+        if (suPaths.any { File(it).exists() }) out += why("su binary")
+        if (Build.TAGS?.contains(Hidden.TEST_KEYS.reveal()) == true) out += why("test-keys build")
         val pm = context.packageManager
         val found = rootPackages.firstOrNull { pkg ->
             try {
@@ -92,28 +85,28 @@ object DeviceIntegrity {
                 false
             }
         }
-        if (found != null) out += "root app $found"
+        if (found != null) out += why("root app $found")
         // The su binary can sit in a folder the app cannot read (rooted
         // emulators keep it in /system/xbin, mode 750), so also look at the
         // build itself. Retail phones are always "user" builds with
         // ro.debuggable=0 and ro.secure=1; anything else can grant root
         // through adb.
-        if (prop("ro.debuggable") == "1") out += "ro.debuggable=1"
-        if (prop("ro.secure") == "0") out += "ro.secure=0"
+        if (prop(Hidden.RO_DEBUGGABLE.reveal()) == "1") out += why("ro.debuggable=1")
+        if (prop(Hidden.RO_SECURE.reveal()) == "0") out += why("ro.secure=0")
         val type = Build.TYPE.orEmpty()
-        if (type == "userdebug" || type == "eng") out += "$type build"
+        if (type == Hidden.USERDEBUG.reveal() || type == "eng") out += why("$type build")
         // Magisk mounts its files over the system partition.
         val mounts = try {
-            File("/proc/self/mounts").readText()
+            File(Hidden.PROC_SELF_MOUNTS.reveal()).readText()
         } catch (e: Exception) {
             ""
         }
-        if (mounts.contains("magisk", ignoreCase = true)) out += "magisk mount"
+        if (mounts.contains(Hidden.MAGISK.reveal(), ignoreCase = true)) out += why("magisk mount")
         return out
     }
 
     private fun prop(name: String): String = try {
-        val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
+        val process = ProcessBuilder(Hidden.GETPROP.reveal(), name).redirectErrorStream(true).start()
         process.inputStream.bufferedReader().use { it.readText().trim() }
             .also { process.waitFor() }
     } catch (e: Exception) {
@@ -125,35 +118,35 @@ object DeviceIntegrity {
         val model = Build.MODEL.orEmpty()
         val product = Build.PRODUCT.orEmpty()
         val hardware = Build.HARDWARE.orEmpty()
-        return fp.startsWith("generic") || fp.contains("emulator") || fp.contains("sdk_gphone") ||
-            model.contains("Emulator") || model.contains("Android SDK built for") ||
-            hardware == "goldfish" || hardware == "ranchu" || hardware.contains("vbox") ||
+        return fp.startsWith(Hidden.GENERIC.reveal()) || fp.contains("emulator") || fp.contains(Hidden.SDK_GPHONE.reveal()) ||
+            model.contains(Hidden.EMULATOR_MODEL.reveal()) || model.contains(Hidden.ANDROID_SDK_BUILT_FOR.reveal()) ||
+            hardware == Hidden.GOLDFISH.reveal() || hardware == Hidden.RANCHU.reveal() || hardware.contains(Hidden.VBOX.reveal()) ||
             product.startsWith("sdk") || product.contains("emulator") ||
-            Build.MANUFACTURER.orEmpty().contains("Genymotion") ||
-            Build.BRAND.orEmpty().startsWith("generic")
+            Build.MANUFACTURER.orEmpty().contains(Hidden.GENYMOTION.reveal()) ||
+            Build.BRAND.orEmpty().startsWith(Hidden.GENERIC.reveal())
     }
 
     private fun hookReasons(): List<String> {
         val out = mutableListOf<String>()
         val maps = try {
-            File("/proc/self/maps").readText()
+            File(Hidden.PROC_SELF_MAPS.reveal()).readText()
         } catch (e: Exception) {
             ""
         }
-        if (maps.contains("frida", ignoreCase = true) || maps.contains("gum-js", ignoreCase = true)) {
-            out += "frida"
-        }
+        val fridaInMemory = maps.contains(Hidden.FRIDA.reveal(), ignoreCase = true) ||
+            maps.contains(Hidden.GUM_JS.reveal(), ignoreCase = true)
+        if (fridaInMemory) out += why("frida")
         val fridaThreads = try {
-            File("/proc/self/task").listFiles()?.any { task ->
+            File(Hidden.PROC_SELF_TASK.reveal()).listFiles()?.any { task ->
                 val name = File(task, "comm").takeIf { it.exists() }?.readText()?.trim().orEmpty()
-                name == "gum-js-loop" || name == "gmain" || name == "gdbus" || name == "pool-frida"
+                name == Hidden.GUM_JS_LOOP.reveal() || name == Hidden.GMAIN.reveal() || name == Hidden.GDBUS.reveal() || name == Hidden.POOL_FRIDA.reveal()
             } ?: false
         } catch (e: Exception) {
             false
         }
-        if (fridaThreads && "frida" !in out) out += "frida"
-        if (maps.contains("XposedBridge") || maps.contains("lspd") || classExists("de.robv.android.xposed.XposedBridge")) {
-            out += "xposed"
+        if (fridaThreads && !fridaInMemory) out += why("frida")
+        if (maps.contains(Hidden.XPOSEDBRIDGE.reveal()) || maps.contains(Hidden.LSPD.reveal()) || classExists(Hidden.DE_ROBV_ANDROID_XPOSED_XPOSEDBRIDGE.reveal())) {
+            out += why("xposed")
         }
         return out
     }

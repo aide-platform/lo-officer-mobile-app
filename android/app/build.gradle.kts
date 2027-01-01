@@ -138,3 +138,12 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.firebase.crashlytics")
     apply(plugin = "com.google.firebase.firebase-perf")
 }
+
+// Training videos are downloaded and played as MP4 / MOV files, never streamed. These streaming
+// modules of the video player bring AES-CBC (HLS) and a hard-coded IP address (RTSP) into the APK
+// (VAPT: CWE-649, CWE-200), so they are left out.
+configurations.configureEach {
+    listOf("hls", "rtsp", "dash", "smoothstreaming").forEach {
+        exclude(group = "androidx.media3", module = "media3-exoplayer-$it")
+    }
+}

@@ -4,6 +4,7 @@ import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
 import 'package:liaison_officer/core/services/pick_services.dart';
+import 'package:liaison_officer/core/utils/plain_text_rule.dart';
 import 'package:liaison_officer/core/widgets/app_motion.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/features/helpdesk/data/helpdesk_repository.dart';
@@ -164,6 +165,11 @@ class _QueryDetailScreenState extends State<QueryDetailScreen>
     final text = _comment.text.trim();
     if (text.isEmpty) {
       showHelpdeskSnack(context, 'Please write a comment.');
+      return;
+    }
+    final textError = plainTextError(text, 'Comment');
+    if (textError != null) {
+      showHelpdeskSnack(context, textError);
       return;
     }
     setState(() => _sending = true);

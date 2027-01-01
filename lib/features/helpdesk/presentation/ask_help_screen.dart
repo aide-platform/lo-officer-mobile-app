@@ -4,6 +4,7 @@ import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/design/app_spacing.dart';
 import 'package:liaison_officer/core/network/api_error_message.dart';
 import 'package:liaison_officer/core/services/pick_services.dart';
+import 'package:liaison_officer/core/utils/plain_text_rule.dart';
 import 'package:liaison_officer/core/widgets/app_motion.dart';
 import 'package:liaison_officer/features/helpdesk/data/helpdesk_repository.dart';
 import 'package:liaison_officer/features/helpdesk/domain/helpdesk_models.dart';
@@ -154,6 +155,13 @@ class _AskHelpScreenState extends State<AskHelpScreen> {
     if (_type == null || title.isEmpty || description.isEmpty) {
       setState(() => _showErrors = true);
       showHelpdeskSnack(context, 'Please fill in the required fields.');
+      return;
+    }
+    final textError =
+        plainTextError(title, 'Title') ??
+        plainTextError(description, 'Description');
+    if (textError != null) {
+      showHelpdeskSnack(context, textError);
       return;
     }
     setState(() => _submitting = true);

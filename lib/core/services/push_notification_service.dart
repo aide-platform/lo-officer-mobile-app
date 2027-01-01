@@ -326,6 +326,8 @@ class PushNotificationService {
           color: _accent,
           largeIcon: _largeIcon,
           styleInformation: BigTextStyleInformation(body),
+          // Lock screen hides the text when private content is hidden there.
+          visibility: NotificationVisibility.private,
         ),
         iOS: const DarwinNotificationDetails(),
       ),
@@ -356,6 +358,8 @@ class PushNotificationService {
           color: _accent,
           largeIcon: _largeIcon,
           styleInformation: BigTextStyleInformation(body),
+          // Lock screen hides the text when private content is hidden there.
+          visibility: NotificationVisibility.private,
         ),
         iOS: const DarwinNotificationDetails(),
       ),

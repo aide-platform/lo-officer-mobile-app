@@ -72,6 +72,10 @@ class DioAuthRepository implements AuthRepository {
       return AuthOtpResult.success(
         email: email.trim().toLowerCase(),
         message: aide.message ?? 'OTP sent successfully.',
+        loginTicket: switch (aide.data) {
+          {'loginTicket': final String ticket} => ticket,
+          _ => null,
+        },
       );
     } on DioException catch (e) {
       return AuthOtpResult.failure(
@@ -85,11 +89,17 @@ class DioAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<AuthOtpResult> resendOtp({required String email}) async {
+  Future<AuthOtpResult> resendOtp({
+    required String email,
+    String? loginTicket,
+  }) async {
     try {
       final res = await _dio.post(
         ApiConfig.resendOtpPath,
-        data: {'email': email.trim()},
+        data: {
+          'email': email.trim(),
+          'loginTicket': ?loginTicket,
+        },
       );
       final aide = AideResponse.unwrap(res.data);
       return AuthOtpResult.success(
@@ -107,6 +117,7 @@ class DioAuthRepository implements AuthRepository {
   Future<AuthOtpResult> verifyOtp({
     required String email,
     required String otp,
+    String? loginTicket,
   }) async {
     try {
       final res = await _dio.post(
@@ -114,6 +125,7 @@ class DioAuthRepository implements AuthRepository {
         data: {
           'email': email.trim(),
           'otp': otp.trim(),
+          'loginTicket': ?loginTicket,
         },
       );
       final aide = AideResponse.unwrap(

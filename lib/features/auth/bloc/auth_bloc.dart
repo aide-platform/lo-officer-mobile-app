@@ -72,6 +72,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     );
   }
 
+  /// From the last solved CAPTCHA; the server needs it to resend and verify.
+  String? _loginTicket;
+
   Future<void> _onCaptchaRequested(
     AuthCaptchaRequested event,
     Emitter<AuthBlocState> emit,
@@ -149,6 +152,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       return;
     }
 
+    _loginTicket = result.loginTicket;
     emit(state.copyWith(
       status: AuthStatus.otpSent,
       email: result.email ?? email,
@@ -161,7 +165,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
     Emitter<AuthBlocState> emit,
   ) async {
     emit(state.copyWith(status: AuthStatus.loading, clearError: true));
-    final result = await _repository.resendOtp(email: event.email);
+    final result = await _repository.resendOtp(
+      email: event.email,
+      loginTicket: _loginTicket,
+    );
     emit(state.copyWith(
       status: result.success ? AuthStatus.otpSent : AuthStatus.failure,
       email: event.email,
@@ -190,7 +197,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthBlocState> {
       clearError: true,
     ));
 
-    final otpResult = await _repository.verifyOtp(email: email, otp: otp);
+    final otpResult = await _repository.verifyOtp(
+      email: email,
+      otp: otp,
+      loginTicket: _loginTicket,
+    );
     if (!otpResult.success ||
         otpResult.accessToken == null ||
         otpResult.accessToken!.isEmpty) {

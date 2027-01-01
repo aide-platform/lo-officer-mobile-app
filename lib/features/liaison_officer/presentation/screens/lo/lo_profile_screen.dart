@@ -5,6 +5,7 @@ import 'package:liaison_officer/core/design/app_semantic_colors.dart';
 import 'package:liaison_officer/core/services/pick_services.dart';
 import 'package:liaison_officer/core/utils/lo_contact_actions.dart';
 import 'package:liaison_officer/core/utils/lo_display_format.dart';
+import 'package:liaison_officer/core/utils/plain_text_rule.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/core/widgets/mobile_ux_kit.dart';
 import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
@@ -129,9 +130,27 @@ class LoProfileScreen extends StatefulWidget {
     return null;
   }
 
+  /// The server shows only the last four digits (VAPT) and keeps the saved
+  /// number when this value comes back unchanged.
+  static bool isMaskedAadhaar(String? raw) =>
+      RegExp(r'^X{8}\d{4}$').hasMatch(raw?.trim() ?? '');
+
+  /// Error under the Year field of a prior experience, or null.
+  static String? experienceYearError(String raw, {DateTime? now}) {
+    final value = raw.trim();
+    if (value.isEmpty) return 'Year is required.';
+    if (!RegExp(r'^\d{4}$').hasMatch(value)) return 'Enter a 4-digit year.';
+    final year = int.parse(value);
+    final thisYear = (now ?? DateTime.now()).year;
+    if (year > thisYear) return 'Year cannot be later than $thisYear.';
+    if (year < 1990) return 'Year cannot be earlier than 1990.';
+    return null;
+  }
+
   static String? aadhaarError(String raw) {
     final value = raw.trim();
     if (value.isEmpty) return 'Aadhaar number is required.';
+    if (isMaskedAadhaar(value)) return null;
     final digits = value.replaceAll(' ', '');
     if (!RegExp(r'^\d{12}$').hasMatch(digits)) {
       return 'Aadhaar must be 12 digits (spaces allowed).';
@@ -230,6 +249,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   final _officialContact = TextEditingController();
   final _whatsapp = TextEditingController();
   final _aadhaar = TextEditingController();
+  String _maskedAadhaar = '';
   final _orgId = TextEditingController();
   final _trouserWaist = TextEditingController();
   final _trouserLength = TextEditingController();
@@ -308,6 +328,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
     _officialContact.text = p.officialContact ?? '';
     _whatsapp.text = p.whatsappNumber ?? '';
     _aadhaar.text = p.aadhaarNumber ?? '';
+    _maskedAadhaar = LoProfileScreen.isMaskedAadhaar(p.aadhaarNumber)
+        ? p.aadhaarNumber!.trim()
+        : '';
     _orgId.text = p.orgIdNumber ?? '';
     _trouserWaist.text = _fmtInches(p.trouserWaist);
     _trouserLength.text = _fmtInches(p.trouserLength);
@@ -660,6 +683,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
     String? eventError;
     String? roleError;
     String? yearError;
+    String? detailsError;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -674,6 +698,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Event name *',
                     errorText: eventError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
@@ -682,6 +707,7 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Year *',
                     errorText: yearError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
@@ -689,12 +715,15 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                   decoration: InputDecoration(
                     labelText: 'Role / responsibilities *',
                     errorText: roleError,
+                    errorMaxLines: 3,
                   ),
                 ),
                 TextField(
                   controller: delegateDetails,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Delegate details (optional)',
+                    errorText: detailsError,
+                    errorMaxLines: 3,
                   ),
                 ),
               ],
@@ -709,31 +738,23 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
               onPressed: () {
                 final name = eventName.text.trim();
                 final roleText = role.text.trim();
-                final yearText = year.text.trim();
-                final parsedYear = int.tryParse(yearText);
-                final maxYear = DateTime.now().year;
                 setLocal(() {
-                  eventError = name.isEmpty ? 'Event name is required.' : null;
+                  eventError = name.isEmpty
+                      ? 'Event name is required.'
+                      : plainTextError(name, 'Event name');
                   roleError = roleText.isEmpty
                       ? 'Role / responsibilities is required.'
-                      : null;
-                  if (yearText.isEmpty) {
-                    yearError = 'Year is required.';
-                  } else if (parsedYear == null ||
-                      parsedYear < 1990 ||
-                      parsedYear > maxYear) {
-                    yearError =
-                        'Year must be a 4-digit year between 1990 and $maxYear.';
-                  } else {
-                    yearError = null;
-                  }
+                      : plainTextError(roleText, 'Role / responsibilities');
+                  yearError = LoProfileScreen.experienceYearError(year.text);
+                  detailsError = plainTextError(
+                    delegateDetails.text,
+                    'Delegate details',
+                  );
                 });
-                if (name.isEmpty ||
-                    roleText.isEmpty ||
-                    yearText.isEmpty ||
-                    parsedYear == null ||
-                    parsedYear < 1990 ||
-                    parsedYear > maxYear) {
+                if (eventError != null ||
+                    roleError != null ||
+                    yearError != null ||
+                    detailsError != null) {
                   return;
                 }
                 Navigator.pop(ctx, true);
@@ -1290,13 +1311,27 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
                     counterText: '',
                   ),
                 ),
-                TextField(
-                  controller: _aadhaar,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: _aadhaarInput,
-                  decoration: const InputDecoration(
-                    labelText: 'Aadhaar number',
-                    hintText: '12-digit Aadhaar',
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  // The masked number cannot be edited: typing starts a new
+                  // one, and leaving the field empty keeps the saved one.
+                  onFocusChange: (focused) {
+                    if (_maskedAadhaar.isEmpty) return;
+                    if (focused && _aadhaar.text == _maskedAadhaar) {
+                      _aadhaar.clear();
+                    } else if (!focused && _aadhaar.text.trim().isEmpty) {
+                      _aadhaar.text = _maskedAadhaar;
+                    }
+                  },
+                  child: TextField(
+                    controller: _aadhaar,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: _aadhaarInput,
+                    decoration: const InputDecoration(
+                      labelText: 'Aadhaar number',
+                      hintText: '12-digit Aadhaar',
+                    ),
                   ),
                 ),
                 InputDecorator(
@@ -2102,7 +2137,9 @@ class _LoProfileScreenState extends State<LoProfileScreen> {
   String? _maskAadhaar(String? raw) {
     final digits = (raw ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.isEmpty) return null;
-    if (digits.length <= 4) return digits;
+    if (digits.length <= 4 && !LoProfileScreen.isMaskedAadhaar(raw)) {
+      return digits;
+    }
     return 'XXXX XXXX ${digits.substring(digits.length - 4)}';
   }
 

@@ -37,6 +37,16 @@ dependencies:
   chewie: ^1.13.1
   crypto: ^3.0.8
 
+dependency_overrides:
+  # Our copy without the AES-CBC / RSA-PKCS1 classes (CIRA/VAPT CWE-649, CWE-327).
+  # See packages/flutter_secure_storage/PATCHES.md.
+  flutter_secure_storage:
+    path: packages/flutter_secure_storage
+  # Our copy without folder paths and with cleaned file names (VAPT CWE-22).
+  # See packages/file_picker/PATCHES.md.
+  file_picker:
+    path: packages/file_picker
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

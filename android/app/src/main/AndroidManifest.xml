@@ -5,7 +5,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+
+    <!-- Not needed, so removed also when a library asks for them (VAPT): reminders use inexact
+         alarms, and the app has no advertising or install tracking. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"/>
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove"/>
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove"/>
+    <uses-permission android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE" tools:node="remove"/>
 
     <application
         android:label="Aero India LO"
@@ -20,6 +27,14 @@
         <meta-data
             android:name="firebase_sessions_enabled"
             android:value="false"/>
+        <!-- Firebase Analytics must not read the advertising ID (VAPT). -->
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false"/>
+        <!-- Developer tool hook for app start profiles, not needed by users (VAPT: exported receiver). -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove"/>
         <!-- Firebase tokens encrypted at rest (CIRA audit 2.7): our registrar replaces the SDK's own, see EncryptedInstallationsRegistrar. -->
         <service
             android:name="com.google.firebase.components.ComponentDiscoveryService"

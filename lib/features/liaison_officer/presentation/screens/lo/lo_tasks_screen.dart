@@ -6,6 +6,7 @@ import 'package:liaison_officer/core/widgets/app_motion.dart';
 import 'package:liaison_officer/core/widgets/app_ui_kit.dart';
 import 'package:liaison_officer/core/widgets/mobile_ux_kit.dart';
 import 'package:liaison_officer/core/utils/lo_display_format.dart';
+import 'package:liaison_officer/core/utils/plain_text_rule.dart';
 import 'package:liaison_officer/features/liaison_officer/data/models/cap/cap_models.dart';
 import 'package:liaison_officer/features/liaison_officer/presentation/bloc/lo_portal_bloc.dart';
 import 'package:liaison_officer/theme/app_theme.dart';
@@ -759,36 +760,48 @@ class _TaskTile extends StatelessWidget {
         ? task.statusCode!
         : 'PENDING';
     final remarks = TextEditingController();
+    String? remarksError;
+    void Function(void Function())? refresh;
     final ok = await showAppFormSheet(
       context: context,
       title: 'Update status',
-      builder: (ctx, setLocal) => AppFormColumn(
-        children: [
-          DropdownButtonFormField<String>(
-            initialValue: status,
-            decoration: const InputDecoration(labelText: 'Status'),
-            items: const [
-              DropdownMenuItem(value: 'PENDING', child: Text('Pending')),
-              DropdownMenuItem(
-                value: 'IN_PROGRESS',
-                child: Text('In Progress'),
-              ),
-              DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
-            ],
-            onChanged: (v) {
-              if (v != null) setLocal(() => status = v);
-            },
-          ),
-          TextField(
-            controller: remarks,
-            decoration: const InputDecoration(
-              labelText: 'Remarks (optional, max 500)',
+      onConfirmValidate: () {
+        remarksError = plainTextError(remarks.text, 'Remarks');
+        refresh?.call(() {});
+        return remarksError == null;
+      },
+      builder: (ctx, setLocal) {
+        refresh = setLocal;
+        return AppFormColumn(
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: status,
+              decoration: const InputDecoration(labelText: 'Status'),
+              items: const [
+                DropdownMenuItem(value: 'PENDING', child: Text('Pending')),
+                DropdownMenuItem(
+                  value: 'IN_PROGRESS',
+                  child: Text('In Progress'),
+                ),
+                DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
+              ],
+              onChanged: (v) {
+                if (v != null) setLocal(() => status = v);
+              },
             ),
-            maxLines: 2,
-            maxLength: 500,
-          ),
-        ],
-      ),
+            TextField(
+              controller: remarks,
+              decoration: InputDecoration(
+                labelText: 'Remarks (optional, max 500)',
+                errorText: remarksError,
+                errorMaxLines: 3,
+              ),
+              maxLines: 2,
+              maxLength: 500,
+            ),
+          ],
+        );
+      },
     );
     final note = remarks.text.trim();
     // Dispose after the sheet's close animation stops using the field.

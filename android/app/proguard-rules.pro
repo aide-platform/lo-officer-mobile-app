@@ -51,3 +51,9 @@
     public static int e(...);
     public static int println(...);
 }
+
+# Video streaming modules left out in build.gradle.kts; the app plays local files only.
+-dontwarn androidx.media3.exoplayer.hls.**
+-dontwarn androidx.media3.exoplayer.rtsp.**
+-dontwarn androidx.media3.exoplayer.dash.**
+-dontwarn androidx.media3.exoplayer.smoothstreaming.**
